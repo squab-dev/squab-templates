@@ -1,8 +1,15 @@
 {
-  "version": "v0.2.8",
-  "source": "b6779725853dc61fa9516c1e4ede5f7f035480d2",
+  "version": "v0.2.9",
+  "source": "3b6710846e46808dd6d0e566ffd4f164d5af88b2",
   "release_tools": "ea10f054ada92922485dddd209cfa348a25b8d268b70139cbd996a1a4c777ad8",
   "images": {
+    "ark-ascended": {
+      "build": "36df11a183e5fb561097d912e2531b5e1c28c5fd2ee59e900cbe98bfbdabda4e",
+      "template": "adb63333b60ce76642fbd6ccdcca3e91deee8c10d24c05b46a6c8d41b0fd14e2",
+      "image": "ghcr.io/squab-dev/squab-templates/ark-ascended:0.2.9",
+      "verified_image": "ghcr.io/squab-dev/squab-templates/ark-ascended@sha256:df84a4922b96ac9fa2cbb98873fac5c5c8807341b7a2d1c3fbfede3f756ea84c",
+      "manifest": "releases/ark-ascended/0.2.9.json"
+    },
     "curseforge": {
       "build": "ecf6a60bdea22e65973ed227ed1c9f847b2270d005c57d95cde5ff4d3b6afdbc",
       "template": "2e0312057392f4908421611d2c81dacc5aed982666b168de50b99afe896c6c95",

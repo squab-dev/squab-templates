@@ -1,0 +1,117 @@
+{
+  "schema_version": 1,
+  "id": "3af2d843-c90d-4ec5-b033-a00d18518e4c",
+  "name": "ARK: Survival Ascended",
+  "game": "ark-survival-ascended",
+  "game_version": "Latest from Steam",
+  "architectures": [
+    "amd64"
+  ],
+  "run_as": {
+    "uid": 65532,
+    "gid": 65532
+  },
+  "argv": [
+    "/usr/local/bin/squab-ark-ascended-launcher"
+  ],
+  "minimum_limits": {
+    "memory_mib": 16384,
+    "disk_mib": 40960,
+    "cpu_millicores": 4000
+  },
+  "ports": [
+    {
+      "name": "game",
+      "protocol": "udp",
+      "container_port": 7777
+    }
+  ],
+  "configuration_schema": {
+    "type": "object",
+    "properties": {
+      "ARK_SERVER_NAME": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 63,
+        "default": "Squab ARK",
+        "sensitive": false
+      },
+      "ARK_MAP": {
+        "type": "string",
+        "enum": [
+          "TheIsland_WP",
+          "TheCenter_WP",
+          "ScorchedEarth_WP",
+          "Ragnarok_WP",
+          "Aberration_WP",
+          "Extinction_WP",
+          "Astraeos_WP",
+          "Valguero_WP",
+          "LostColony_WP",
+          "Genesis_WP",
+          "Dragontopia_WP"
+        ],
+        "default": "TheIsland_WP",
+        "sensitive": false
+      },
+      "ARK_MAX_PLAYERS": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100,
+        "default": 20,
+        "sensitive": false
+      },
+      "ARK_SERVER_PASSWORD": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "sensitive": true
+      },
+      "ARK_ADMIN_PASSWORD": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "sensitive": true
+      },
+      "ARK_MODS": {
+        "type": "string",
+        "minLength": 0,
+        "maxLength": 703,
+        "sensitive": false
+      },
+      "ARK_PUBLIC_PORT": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 65535,
+        "sensitive": false
+      },
+      "ARK_UPDATE_ON_START": {
+        "type": "boolean",
+        "default": true,
+        "sensitive": false
+      }
+    },
+    "required": [],
+    "additionalProperties": false
+  },
+  "readiness": {
+    "kind": "container_health",
+    "port_name": "game",
+    "timeout_seconds": 900
+  },
+  "stop": {
+    "command": "stop",
+    "timeout_seconds": 300
+  },
+  "data_mount": "/data",
+  "capabilities": [
+    "console",
+    "files",
+    "stopped_backup",
+    "configuration"
+  ],
+  "test_only": false,
+  "artwork_url": "https://raw.githubusercontent.com/squab-dev/squab-templates/v0.2.9/artwork/ark-ascended.webp",
+  "image": "ghcr.io/squab-dev/squab-templates/ark-ascended:0.2.9",
+  "revision_id": "114a3e39-c2cf-54f4-86a5-7186171f1431"
+}
