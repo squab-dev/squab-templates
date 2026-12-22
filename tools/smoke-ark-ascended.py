@@ -37,10 +37,11 @@ def check_runtime():
     result = once('512m', LAUNCHER, environment=['ARK_MAP=NotAMap'])
     assert result.returncode == 64, 'an unknown map must exit 64, got ' + str(result.returncode)
     # The launcher's own prefix and environment, running a Windows program from Wine.
+    # Like the game it needs a full path: this trimmed prefix resolves no bare names.
     script = ('import runpy,subprocess,pathlib; m=runpy.run_path("' + LAUNCHER + '"); '
               'r=m["RUNTIME"]; (r/"home").mkdir(parents=True); '
               'e=m["wine_environment"](m["prepare_prefix"](r),r/"home"); '
-              'print(subprocess.check_output(["wine","cmd","/c","ver"],env=e,text=True))')
+              'print(subprocess.check_output(["wine",r"C:\\windows\\system32\\cmd.exe","/c","ver"],env=e,text=True))')
     result = once('2g', '/usr/bin/python3', '-c', script)
     assert 'Microsoft Windows' in result.stdout, 'Wine did not start: ' + result.stderr[-500:]
     # Anonymous Steam access and TLS, without downloading the game.
