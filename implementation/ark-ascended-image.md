@@ -9,11 +9,16 @@ ARK files. Design and settings: `images/ark-ascended/README.md`.
 Validation on 2026-12-22:
 
 - Launcher and template tests passed, as did shell syntax checks.
-- The apko/melange packages built locally. The machine has no Docker, so the
-  payload stage was assembled by hand from the same pinned downloads and run in
-  a sandbox with Wing's limits: UID 65532, read-only root, 64 MiB `/tmp`, no
-  capabilities. **`docker build`, the image's own health check, `make smoke` and
-  CI have not been run.**
+- GitHub Actions built the complete image, ran `make check`, the default smoke
+  test (identity, input validation, Wine, anonymous Steam access) and the Trivy
+  scan successfully:
+  https://github.com/squab-dev/squab-templates/actions/runs/51086633163. That run
+  failed later, while uploading the image to the registry.
+- The real server starts below ran on a machine without Docker. The payload stage
+  was assembled by hand from the same pinned downloads and run in a sandbox with
+  Wing's limits: UID 65532, read-only root, 64 MiB `/tmp`, no capabilities. **The
+  image's own health check and the full smoke test (`ARK_SMOKE_FULL=1`) have not
+  been run under Docker.**
 - First start from an empty `/data`: download, then ready after 277 seconds. RCON
   health, world save and stop through stdin worked, with exit code 0 after 41
   seconds. The public-port relay and the game listened on their ports.
