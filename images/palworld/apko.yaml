@@ -13,6 +13,10 @@ contents:
     - alsa-lib
     - libpulse
     - libx11
+    # Newer OpenSSL builds pull in PQC-* packages whose SBOMs the pinned apko
+    # 1.4.6 cannot read.
+    - openssl-4.0-libcrypto=4.0.4-r4
+    - openssl-4.0-libssl=4.0.4-r4
     - squab-palworld-launcher=0.1.0-r0
 accounts:
   groups:

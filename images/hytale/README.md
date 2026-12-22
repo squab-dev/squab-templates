@@ -14,7 +14,7 @@ provider account or account token is required in CI, the image or the catalog.
 
 The launcher fetches the public bootstrap JAR pinned by URL, byte count and
 SHA-256 in `bootstrap.json`. Hytale's own installer handles authenticated game
-downloads. The launcher rejects any downloaded server release older than 0.6.8,
+downloads. The launcher rejects any downloaded server release older than 0.6.9,
 records hashes for the installed JAR/assets pair, and checks them on later boots.
 Automatic game updates are disabled during normal operation.
 
@@ -109,5 +109,5 @@ assets using a recoverable journal. Worlds, configuration, mods and encrypted
 authentication stay in the private data volume. Background automatic application
 is disabled; updates happen during startup. Failed checks remain visibly unhealthy
 and can be retried by restarting. No account material is included in the image.
-The public bootstrap and plugin SDK remain pinned at 0.6.8; compatible newer stable
+The public bootstrap and plugin SDK remain pinned at 0.6.9; compatible newer stable
 game releases are supported. Plugin incompatibility prevents readiness.

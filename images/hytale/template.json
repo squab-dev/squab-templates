@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
   "id": "b0e1c64d-43bc-4468-a704-dda1947c58a3",
-  "name": "Hytale 0.6.8",
+  "name": "Hytale 0.6.9",
   "game": "hytale",
-  "game_version": "0.6.8",
+  "game_version": "0.6.9",
   "architectures": [
     "amd64"
   ],

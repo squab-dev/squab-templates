@@ -18,7 +18,7 @@ environment:
     packages:
       - busybox
       - ca-certificates-bundle
-      - openjdk-25=25.0.4.1-r1
+      - openjdk-25=25.0.5.1-r3
       - python-3.14
 pipeline:
   - runs: |
