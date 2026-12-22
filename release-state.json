@@ -1,42 +1,42 @@
 {
-  "version": "v0.2.9",
-  "source": "3b6710846e46808dd6d0e566ffd4f164d5af88b2",
-  "release_tools": "ea10f054ada92922485dddd209cfa348a25b8d268b70139cbd996a1a4c777ad8",
+  "version": "v0.2.10",
+  "source": "b62446eb24036628fbad4cc40ae68f98e7c184d9",
+  "release_tools": "b5f2c283cc69146cf608119016e0da6b680cf1eb4656e1ae5c2d4d4a552711cf",
   "images": {
     "ark-ascended": {
-      "build": "36df11a183e5fb561097d912e2531b5e1c28c5fd2ee59e900cbe98bfbdabda4e",
+      "build": "a5eacaaa510ddf050e252f0571a0d9adf88241c0dbf05e6a1c64f60fe5137e7a",
       "template": "adb63333b60ce76642fbd6ccdcca3e91deee8c10d24c05b46a6c8d41b0fd14e2",
-      "image": "ghcr.io/squab-dev/squab-templates/ark-ascended:0.2.9",
-      "verified_image": "ghcr.io/squab-dev/squab-templates/ark-ascended@sha256:df84a4922b96ac9fa2cbb98873fac5c5c8807341b7a2d1c3fbfede3f756ea84c",
-      "manifest": "releases/ark-ascended/0.2.9.json"
+      "image": "ghcr.io/squab-dev/squab-templates/ark-ascended:0.2.10",
+      "verified_image": "ghcr.io/squab-dev/squab-templates/ark-ascended@sha256:d71d82f2f32342ba90a2d9caa535bb9ed194f5d6d34c7a3ed1f04aec1b617ccb",
+      "manifest": "releases/ark-ascended/0.2.10.json"
     },
     "curseforge": {
-      "build": "ecf6a60bdea22e65973ed227ed1c9f847b2270d005c57d95cde5ff4d3b6afdbc",
+      "build": "64e920f8e080c28908093d7905320dd6ac04d00f8a2f564f65923f57d33c7389",
       "template": "2e0312057392f4908421611d2c81dacc5aed982666b168de50b99afe896c6c95",
-      "image": "ghcr.io/squab-dev/squab-templates/curseforge:0.2.7",
-      "verified_image": "ghcr.io/squab-dev/squab-templates/curseforge@sha256:fde023a3e24dcb5fa0e8c83f764ecef4f4b8e09cd85f95e6e62e349b99fe4b15",
-      "manifest": "releases/curseforge/0.2.7.json"
+      "image": "ghcr.io/squab-dev/squab-templates/curseforge:0.2.10",
+      "verified_image": "ghcr.io/squab-dev/squab-templates/curseforge@sha256:ba94ca983407ce45231d33f57d443b0e8188e3463b613fff20dc0622b2efbb8e",
+      "manifest": "releases/curseforge/0.2.10.json"
     },
     "hytale": {
-      "build": "3c0ab2a883366199c2e6615a5eebbea872ee6b7548599c8d6eed497866b1f128",
-      "template": "adfd379042037f5252e6b67b7978b9fee0e5cf66f0fda4976a212b8c1360ce01",
-      "image": "ghcr.io/squab-dev/squab-templates/hytale:0.2.7",
-      "verified_image": "ghcr.io/squab-dev/squab-templates/hytale@sha256:7be117573486794a9dbe560df8821cf8b7d5c2c264e07ba1a548cc001099846c",
-      "manifest": "releases/hytale/0.2.7.json"
+      "build": "a379f394ff2869fc203cf5d81b6872501b1cdc50525f69bae5af8ad4e44c9055",
+      "template": "b120700375bab23c98664d74f1168b4f1fce9cde02abc0b26afdcb518bad632b",
+      "image": "ghcr.io/squab-dev/squab-templates/hytale:0.2.10",
+      "verified_image": "ghcr.io/squab-dev/squab-templates/hytale@sha256:1e1906ba8a2ef3c98f15e3ca2fd142051c68dc274e96576f931a2b7b50999305",
+      "manifest": "releases/hytale/0.2.10.json"
     },
     "palworld": {
-      "build": "9694d50bd2c4ac2e81724ab8c0313aa67e9fc4dd0ffb9930ee31ec73d78b390b",
+      "build": "307acf404dee9e72d09635b437154b41df49336ed9d73e19bcd14da40f7598eb",
       "template": "bae9a43638b884b9913fa909565331a31288d0857d251bc98658797f859964c5",
-      "image": "ghcr.io/squab-dev/squab-templates/palworld:0.2.7",
-      "verified_image": "ghcr.io/squab-dev/squab-templates/palworld@sha256:26b92fed54483a77351cca4cf41361d6581c469c560fe8ac21fca0b7b9f7c077",
-      "manifest": "releases/palworld/0.2.7.json"
+      "image": "ghcr.io/squab-dev/squab-templates/palworld:0.2.10",
+      "verified_image": "ghcr.io/squab-dev/squab-templates/palworld@sha256:c851073a316b2b5917d7dbc17c503c8403198a5f2065141672f1c19af00a20ab",
+      "manifest": "releases/palworld/0.2.10.json"
     },
     "paper": {
-      "build": "4d53350b4a01705183e30fb787b1a15035a55f9ce6a582ecd55a442215981de6",
+      "build": "c9e800ccf9b5b6b71360993fd488ff8a5f4a9de409d3180bde07c8225de449ad",
       "template": "78777409a8168575f1220fed64a35ca32e2551ee6b149dacc6eeec8a525c07d5",
-      "image": "ghcr.io/squab-dev/squab-templates/paper:0.2.7",
-      "verified_image": "ghcr.io/squab-dev/squab-templates/paper@sha256:a7a4cf1a1412b4f6b8dbe7093e82b29fac90c713d9b45c24413058490be6e203",
-      "manifest": "releases/paper/0.2.7.json"
+      "image": "ghcr.io/squab-dev/squab-templates/paper:0.2.10",
+      "verified_image": "ghcr.io/squab-dev/squab-templates/paper@sha256:0d0d8e2955defd155959e08da78e6f7ec64c32cd3c8d50f6acdd1368478006a7",
+      "manifest": "releases/paper/0.2.10.json"
     }
   }
 }
