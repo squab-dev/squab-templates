@@ -42,6 +42,13 @@ CARDS = {
                  '058014c76c02f9e0fbde4f2567402d0d05b20908875e0d9a2a3d79a44c0ccb6d'),
         'focus': (0.5, 0.5),
     },
+    'ark-ascended': {
+        'art': ('https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/2399830/library_hero_2x.jpg',
+                '3db32f48cb5050d5bc85ea04f4d0e89488e70f72c2236b563d5ba5b12e0dd2c7'),
+        'logo': ('https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/2399830/logo_2x.png',
+                 '51de8d92e5d77bb7072c77780a81bfaf07d21acfe37762b797f62cf6a63c909d'),
+        'focus': (0.5, 0.5),
+    },
     # CurseForge is a mod platform, not a game: its official logo on a plain
     # background in its brand orange, with no Minecraft or modpack imagery.
     'curseforge': {

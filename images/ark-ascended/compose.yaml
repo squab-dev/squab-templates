@@ -1,0 +1,27 @@
+services:
+  ark:
+    image: ${ARK_IMAGE:?Set a version-tagged ARK image}
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    stdin_open: true
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 300s
+    mem_limit: 16g
+    memswap_limit: 16g
+    cpus: 4
+    pids_limit: 512
+    environment:
+      ARK_SERVER_NAME: Squab ARK
+      ARK_MAP: TheIsland_WP
+      ARK_MAX_PLAYERS: "20"
+    ports:
+      - "7777:7777/udp"
+    volumes:
+      - data:/data
+    tmpfs:
+      - /tmp:rw,exec,nosuid,nodev,size=64m,mode=1777
+volumes:
+  data:

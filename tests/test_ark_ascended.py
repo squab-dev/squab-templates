@@ -1,0 +1,237 @@
+import importlib.machinery
+import importlib.util
+import json
+import os
+from pathlib import Path
+import socket
+import struct
+import tempfile
+import threading
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+loader = importlib.machinery.SourceFileLoader(
+    'ark_ascended', str(ROOT / 'images/ark-ascended/squab-ark-ascended-launcher'))
+spec = importlib.util.spec_from_loader(loader.name, loader)
+ark = importlib.util.module_from_spec(spec)
+loader.exec_module(ark)
+
+
+def packet(identifier, kind, body):
+    payload = body + b'\0\0'
+    return struct.pack('<iii', len(payload) + 8, identifier, kind) + payload
+
+
+class RconServer:
+    """Answers one scripted RCON connection."""
+
+    def __init__(self, replies):
+        self.listener = socket.create_server(('127.0.0.1', 0))
+        self.port = self.listener.getsockname()[1]
+        self.received = []
+        self.thread = threading.Thread(target=self.serve, args=(replies,), daemon=True)
+        self.thread.start()
+
+    def serve(self, replies):
+        connection, _ = self.listener.accept()
+        with connection:
+            for reply in replies:
+                size, = struct.unpack('<i', ark.receive(connection, 4))
+                self.received.append(ark.receive(connection, size)[8:-2])
+                connection.sendall(reply)
+
+    def close(self):
+        self.thread.join(5)
+        self.listener.close()
+
+
+class ArkAscendedTests(unittest.TestCase):
+    def test_template_and_launcher_agree(self):
+        template = json.loads((ROOT / 'images/ark-ascended/template.json').read_text())
+        fields = template['configuration_schema']['properties']
+        self.assertEqual(tuple(fields['ARK_MAP']['enum']), ark.MAPS)
+        self.assertEqual(template['ports'], [{'name': 'game', 'protocol': 'udp', 'container_port': ark.GAME_PORT}])
+        defaults = {name: str(field['default']).lower() if field['type'] == 'boolean' else str(field['default'])
+                    for name, field in fields.items() if 'default' in field}
+        settings = ark.configuration(defaults)
+        self.assertEqual(settings, ark.configuration({}))
+        self.assertEqual((settings['name'], settings['map'], settings['players'], settings['update'], settings['port']),
+                         ('Squab ARK', 'TheIsland_WP', 20, True, 7777))
+        ark.configuration({'ARK_MAX_PLAYERS': str(fields['ARK_MAX_PLAYERS']['maximum']),
+                           'ARK_SERVER_NAME': 'x' * fields['ARK_SERVER_NAME']['maxLength'],
+                           'ARK_MODS': ','.join(['1' * 10] * 64)[:fields['ARK_MODS']['maxLength']]})
+        for name in ('ARK_SERVER_PASSWORD', 'ARK_ADMIN_PASSWORD'):
+            self.assertTrue(fields[name]['sensitive'])
+
+    def test_invalid_configuration_is_rejected(self):
+        for name, value in [('ARK_MAP', 'TheIsland'), ('ARK_MAP', 'TheIsland_WP?cheat'), ('ARK_MAX_PLAYERS', '0'),
+                            ('ARK_MAX_PLAYERS', '101'), ('ARK_MAX_PLAYERS', '\u0661'), ('ARK_MAX_PLAYERS', '9' * 5000),
+                            ('ARK_PUBLIC_PORT', '80'), ('ARK_PUBLIC_PORT', '70000'), ('ARK_MODS', '12;34'),
+                            ('ARK_MODS', '12,'), ('ARK_MODS', '-log'), ('ARK_SERVER_NAME', 'a?b'),
+                            ('ARK_SERVER_NAME', 'a\nb'), ('ARK_SERVER_NAME', 'x' * 64), ('ARK_UPDATE_ON_START', 'yes'),
+                            ('ARK_ADMIN_PASSWORD', 'plain'), ('ARK_ADMIN_PASSWORD_FILE', '/etc/passwd')]:
+            with self.subTest(name=name, value=value[:20]), self.assertRaises(ark.Fail) as caught:
+                ark.configuration({name: value})
+            self.assertEqual(caught.exception.code, 64)
+
+    def test_mods_and_port_reach_the_game_as_separate_arguments(self):
+        command = ark.game_command(ark.configuration({'ARK_MODS': '928793, 929420', 'ARK_PUBLIC_PORT': '27005'}))
+        self.assertIn('-mods=928793,929420', command)
+        self.assertIn('-port=27005', command)
+        self.assertIn('TheIsland_WP?listen', command)
+        self.assertFalse(any(part.startswith('-mods') for part in ark.game_command(ark.configuration({}))))
+
+    def test_secret_files(self):
+        with tempfile.TemporaryDirectory() as temporary, patch.object(ark, 'SECRETS', temporary + '/'):
+            path = Path(temporary) / 'ARK_ADMIN_PASSWORD'
+            environ = {'ARK_ADMIN_PASSWORD_FILE': str(path)}
+            path.write_text('Good-pass_1!')
+            self.assertEqual(ark.configuration(environ)['admin'], 'Good-pass_1!')
+            for value in ['', 'has space', 'question?mark', 'quo"te', 'semi;colon', 'back\\slash', 'x' * 65, 'ü']:
+                path.write_text(value)
+                with self.subTest(value=value), self.assertRaises(ark.Fail) as caught:
+                    ark.configuration(environ)
+                if value:
+                    self.assertNotIn(value, str(caught.exception).replace('?, ", ; or \\', ''))
+            path.unlink()
+            path.symlink_to('/etc/hostname')
+            with self.assertRaises(ark.Fail):
+                ark.configuration(environ)
+
+    def test_settings_keep_owner_values_and_drop_passwords_at_rest(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary).resolve() / 'Config/GameUserSettings.ini'
+            path.parent.mkdir()
+            path.write_text('[ServerSettings]\r\nTamingSpeedMultiplier=3.0\r\nserveradminpassword=old\r\n'
+                            'ServerPassword=gone\r\n\r\n[Other]\r\nServerPassword=not-ours\r\nPaths=a\r\nPaths=b\r\n')
+            settings = ark.configuration({'ARK_SERVER_NAME': 'Über ARK'})
+            ark.configure(path, settings, 'secret-admin')
+            lines = ark.read_settings(path)
+            self.assertEqual(lines[:4], ['[ServerSettings]', 'TamingSpeedMultiplier=3.0',
+                                         'ServerAdminPassword=secret-admin', 'RCONEnabled=True'])
+            self.assertIn('SessionName=Über ARK', lines)
+            self.assertNotIn('ServerPassword=gone', lines)
+            self.assertEqual([line for line in lines if line.startswith('Paths')], ['Paths=a', 'Paths=b'])
+            ark.scrub(path)
+            clean = ark.read_settings(path)
+            self.assertFalse(any('secret-admin' in line for line in clean))
+            self.assertIn('ServerPassword=not-ours', clean)
+            self.assertIn('TamingSpeedMultiplier=3.0', clean)
+            before = path.read_bytes()
+            ark.scrub(path)
+            self.assertEqual(path.read_bytes(), before)
+            self.assertEqual(oct(path.stat().st_mode & 0o777), '0o600')
+
+    def test_linked_settings_are_not_followed(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            target = root / 'original'
+            target.write_text('do not overwrite')
+            path = root / 'GameUserSettings.ini'
+            path.symlink_to(target)
+            with self.assertRaises(ark.Fail):
+                ark.configure(path, ark.configuration({}), 'admin')
+            self.assertEqual(target.read_text(), 'do not overwrite')
+
+    def rcon(self, replies, command='ListPlayers'):
+        with tempfile.TemporaryDirectory() as temporary:
+            auth = Path(temporary) / 'auth'
+            auth.write_text('pw')
+            server = RconServer(replies)
+            try:
+                with patch.object(ark, 'RCON_AUTH', auth):
+                    return ark.rcon(command, 5, server.port), server
+            finally:
+                server.close()
+
+    def test_rcon_waits_through_keep_alive_packets(self):
+        keep = packet(0, 0, b'Keep Alive')
+        answer, server = self.rcon([keep + packet(1, 2, b''), keep + keep + packet(2, 0, b'World Saved \n ')], 'SaveWorld')
+        self.assertEqual(answer, 'World Saved')
+        self.assertEqual(server.received, [b'pw', b'SaveWorld'])
+
+    def test_rcon_rejects_bad_credentials_and_oversized_packets(self):
+        with self.assertRaises(ValueError):
+            self.rcon([packet(-1, 2, b'')])
+        with self.assertRaises(ValueError):
+            self.rcon([struct.pack('<i', 2**30)])
+
+    def fake_download(self, temporary, script, installed):
+        root = Path(temporary)
+        state, server = root / 'state', root / 'server'
+        server.mkdir()
+        executable = server / 'ark.exe'
+        if installed:
+            state.mkdir()
+            (state / 'installed').touch()
+            executable.touch()
+        tool = root / 'downloader'
+        tool.write_text(f'#!/bin/sh\necho "$@" > {root}/arguments\n' + script.format(exe=executable))
+        tool.chmod(0o755)
+        patches = [patch.object(ark, 'STATE', state), patch.object(ark, 'SERVER', server),
+                   patch.object(ark, 'EXECUTABLE', executable), patch.object(ark, 'DOWNLOADER', str(tool)),
+                   patch.object(ark, 'RUNTIME', root / 'runtime'), patch.object(ark, 'log')]
+        for item in patches:
+            item.start()
+            self.addCleanup(item.stop)
+        return state / 'installed', root / 'arguments'
+
+    def test_first_download_is_verified_and_recorded(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            marker, arguments = self.fake_download(temporary, "echo ' 50.00% file'; touch {exe}", False)
+            self.assertTrue(ark.install(True, threading.Event(), lambda child: None))
+            self.assertTrue(marker.exists())
+            self.assertIn('-app 2430930 -os windows', arguments.read_text())
+            self.assertIn('-validate', arguments.read_text())
+
+    def test_unreachable_steam_starts_the_installed_version(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            marker, arguments = self.fake_download(temporary, 'echo Unable to connect; exit 1', True)
+            self.assertTrue(ark.install(True, threading.Event(), lambda child: None))
+            self.assertTrue(marker.exists())
+            self.assertNotIn('-validate', arguments.read_text())
+
+    def test_interrupted_update_never_starts_mixed_files(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            marker, _ = self.fake_download(temporary, "echo ' 12.50% file'; exit 1", True)
+            with self.assertRaises(ark.Fail):
+                ark.install(True, threading.Event(), lambda child: None)
+            self.assertFalse(marker.exists())
+
+    def test_updates_can_be_turned_off_only_after_installation(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            _, arguments = self.fake_download(temporary, 'exit 1', True)
+            self.assertTrue(ark.install(False, threading.Event(), lambda child: None))
+            self.assertFalse(arguments.exists())
+
+    def test_public_port_relay_keeps_clients_apart(self):
+        game = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        listener = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        clients = [socket.socket(socket.AF_INET, socket.SOCK_DGRAM) for _ in range(2)]
+        stopping = threading.Event()
+        game.bind(('127.0.0.1', 0))
+        listener.bind(('127.0.0.1', 0))
+        address = listener.getsockname()
+        for item in [game, *clients]:
+            item.settimeout(5)
+        thread = threading.Thread(target=ark.relay, args=(listener, game.getsockname(), stopping))
+        thread.start()
+        try:
+            seen = []
+            for index, client in enumerate(clients):
+                client.sendto(b'hello %d' % index, address)
+                data, source = game.recvfrom(100)
+                self.assertEqual(data, b'hello %d' % index)
+                seen.append(source)
+            self.assertNotEqual(*seen)
+            for index, source in reversed(list(enumerate(seen))):
+                game.sendto(b'reply %d' % index, source)
+            for index, client in enumerate(clients):
+                self.assertEqual(client.recvfrom(100), (b'reply %d' % index, address))
+        finally:
+            stopping.set()
+            thread.join(5)
+            for item in [game, listener, *clients]:
+                item.close()
+        self.assertFalse(thread.is_alive())

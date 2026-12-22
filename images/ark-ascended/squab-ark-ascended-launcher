@@ -1,0 +1,537 @@
+#!/usr/bin/env python3
+"""Install, update and run the ARK: Survival Ascended server under Wine.
+
+The game publishes a Windows server only. This launcher downloads it from Steam
+into /data, starts it with the pinned Proton build of Wine and translates Squab's
+stdin lifecycle commands into requests on the game's private RCON port.
+"""
+import collections
+import os
+from pathlib import Path
+import re
+import secrets
+import selectors
+import shutil
+import signal
+import socket
+import stat
+import struct
+import subprocess
+import sys
+import threading
+import time
+
+DATA = Path('/data')
+SERVER = DATA / 'server'
+STATE = DATA / '.squab-ark'
+SAVED = SERVER / 'ShooterGame/Saved'
+BINARIES = SERVER / 'ShooterGame/Binaries/Win64'
+EXECUTABLE = BINARIES / 'ArkAscendedServer.exe'
+SETTINGS = SAVED / 'Config/WindowsServer/GameUserSettings.ini'
+GAME_LOG = SAVED / 'Logs/ShooterGame.log'
+PROTON = Path('/opt/proton')
+DOWNLOADER = '/opt/depotdownloader/DepotDownloader'
+RUNTIME = Path('/tmp/ark')
+RCON_AUTH = RUNTIME / 'rcon-password'
+SECRETS = '/run/squab/secrets/'
+STEAM_APP = 2430930
+GAME_DEPOT = '2430931'  # The game; Steam's shared runtime files are a separate small depot.
+GAME_PORT = 7777
+RCON_PORT = 27020
+MAX_SETTINGS = 1024 * 1024
+MAX_RELAY_CLIENTS = 512
+RELAY_IDLE_SECONDS = 180
+MAPS = ('TheIsland_WP', 'TheCenter_WP', 'ScorchedEarth_WP', 'Ragnarok_WP', 'Aberration_WP',
+        'Extinction_WP', 'Astraeos_WP', 'Valguero_WP', 'LostColony_WP', 'Genesis_WP',
+        'Dragontopia_WP')
+
+
+class Fail(Exception):
+    """A user-facing failure. Messages never contain credentials."""
+
+    def __init__(self, message, code=65):
+        super().__init__(message)
+        self.code = code
+
+
+def log(message):
+    print('[Squab] ' + message, flush=True)
+
+
+# --- configuration ---------------------------------------------------------------
+
+def integer(environ, name, default, lower, upper):
+    value = environ.get(name, '')
+    if value == '':
+        return default
+    if not value.isascii() or not value.isdecimal() or len(value) > 9 or not lower <= int(value) <= upper:
+        raise Fail(f'{name} must be a whole number from {lower} to {upper}', 64)
+    return int(value)
+
+
+def secret(environ, name):
+    """Read an optional Squab secret file; the value itself is never an environment variable."""
+    if name in environ:
+        raise Fail(f'{name} must be delivered as a Squab secret file', 64)
+    path = environ.get(name + '_FILE')
+    if not path:
+        return None
+    if path != SECRETS + name:
+        raise Fail(f'{name}_FILE must name the Squab secret file', 64)
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        with os.fdopen(descriptor, 'rb') as stream:
+            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                raise OSError
+            raw = stream.read(65)
+    except OSError:
+        raise Fail(f'The {name} secret file is missing or unreadable', 64) from None
+    return password(name, raw)
+
+
+def password(name, raw):
+    # ARK separates options with "?" and its settings parser treats quotes and
+    # backslashes specially, so those characters would silently change the password.
+    if not re.fullmatch(rb'[\x21-\x7e]{1,64}', raw) or set(raw) & set(b'?"\\;'):
+        raise Fail(f'{name} must be 1 to 64 letters, digits or symbols without spaces, ?, ", ; or \\', 64)
+    return raw.decode('ascii')
+
+
+def configuration(environ):
+    name = environ.get('ARK_SERVER_NAME') or 'Squab ARK'
+    if len(name) > 63 or any(ord(c) < 32 or ord(c) == 127 or c in '?"\\' for c in name) or name != name.strip():
+        raise Fail('ARK_SERVER_NAME must be at most 63 characters without ?, " or \\', 64)
+    world = environ.get('ARK_MAP') or MAPS[0]
+    if world not in MAPS:
+        raise Fail('ARK_MAP must be one of: ' + ', '.join(MAPS), 64)
+    mods = environ.get('ARK_MODS', '').replace(' ', '')
+    if mods and not re.fullmatch(r'[1-9][0-9]{0,9}(,[1-9][0-9]{0,9}){0,63}', mods):
+        raise Fail('ARK_MODS must be CurseForge project IDs separated by commas', 64)
+    update = environ.get('ARK_UPDATE_ON_START') or 'true'
+    if update not in ('true', 'false'):
+        raise Fail('ARK_UPDATE_ON_START must be true or false', 64)
+    public = integer(environ, 'ARK_PUBLIC_PORT', None, 1024, 65535)
+    return {'name': name, 'map': world, 'mods': mods, 'update': update == 'true',
+            'players': integer(environ, 'ARK_MAX_PLAYERS', 20, 1, 100),
+            'port': public or GAME_PORT,
+            'join': secret(environ, 'ARK_SERVER_PASSWORD'),
+            'admin': secret(environ, 'ARK_ADMIN_PASSWORD')}
+
+
+# --- game settings ---------------------------------------------------------------
+
+def regular_file(path):
+    """Whether a confined regular file exists; refuses links planted through file access."""
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return False
+    if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_SETTINGS:
+        raise Fail(f'{path.name} is not a regular settings file')
+    return True
+
+
+def read_settings(path):
+    if not regular_file(path):
+        return []
+    raw = path.read_bytes()
+    try:
+        # Unreal writes UTF-16 with a byte order mark once a value is not ASCII.
+        text = raw.decode('utf-16' if raw[:2] in (b'\xff\xfe', b'\xfe\xff') else 'utf-8-sig')
+    except UnicodeDecodeError:
+        raise Fail(f'{path.name} has an unsupported text encoding') from None
+    return text.splitlines()
+
+
+def merge_settings(lines, managed):
+    """Replace managed keys and keep every other line; a None value removes the key."""
+    pending = {section: dict(values) for section, values in managed.items()}
+    owned = {section.lower(): {key.lower() for key in values} for section, values in managed.items()}
+    names = {section.lower(): section for section in managed}
+    result, section = [], None
+
+    def flush():
+        values = pending.pop(names.get(section), {})
+        position = len(result)
+        while position and not result[position - 1].strip():
+            position -= 1
+        result[position:position] = [f'{key}={value}' for key, value in values.items() if value is not None]
+
+    for line in lines:
+        header = re.fullmatch(r'\s*\[(.+)\]\s*', line)
+        if header:
+            flush()
+            section = header.group(1).lower()
+        elif line.partition('=')[0].strip().lower() in owned.get(section, ()):
+            continue
+        result.append(line)
+    flush()
+    for name, values in pending.items():
+        present = [f'{key}={value}' for key, value in values.items() if value is not None]
+        if present:
+            result += ['', f'[{name}]', *present]
+    return result
+
+
+def atomic_private(path, data):
+    temporary = path.with_name(path.name + '.squab-' + secrets.token_hex(8))
+    try:
+        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC, 0o600)
+        with os.fdopen(descriptor, 'wb') as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def write_settings(path, lines):
+    text = '\r\n'.join(lines) + '\r\n'
+    atomic_private(path, text.encode('ascii') if text.isascii() else text.encode('utf-16'))
+
+
+def configure(path, settings, admin):
+    directory = path.parent
+    directory.mkdir(parents=True, exist_ok=True)
+    if directory.resolve() != directory:
+        raise Fail('The ARK configuration directory must not contain links')
+    write_settings(path, merge_settings(read_settings(path), {
+        'SessionSettings': {'SessionName': settings['name']},
+        'ServerSettings': {'ServerAdminPassword': admin, 'ServerPassword': settings['join'],
+                           'RCONEnabled': 'True', 'RCONPort': str(RCON_PORT)}}))
+
+
+def scrub(path):
+    """Remove passwords at rest, so stopped backups and downloads do not contain them."""
+    lines = read_settings(path)
+    clean = merge_settings(lines, {'ServerSettings': {'ServerAdminPassword': None, 'ServerPassword': None}})
+    if clean != lines:
+        write_settings(path, clean)
+
+
+# --- RCON ------------------------------------------------------------------------
+
+def receive(connection, size):
+    data = b''
+    while len(data) < size:
+        part = connection.recv(size - len(data))
+        if not part:
+            raise OSError('RCON connection closed')
+        data += part
+    return data
+
+
+def rcon(command, timeout, port=RCON_PORT):
+    """Run one command. Raises OSError or ValueError unless the game itself answers."""
+    credential = RCON_AUTH.read_text()
+    deadline = time.monotonic() + timeout
+    with socket.create_connection(('127.0.0.1', port), timeout=timeout) as connection:
+        def exchange(request, kind, body):
+            payload = body.encode() + b'\0\0'
+            connection.sendall(struct.pack('<iii', len(payload) + 8, request, kind) + payload)
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError
+                connection.settimeout(remaining)
+                size, = struct.unpack('<i', receive(connection, 4))
+                if not 10 <= size <= 65536:
+                    raise ValueError('Invalid RCON packet')
+                packet = receive(connection, size)
+                identifier, _ = struct.unpack('<ii', packet[:8])
+                if identifier == -1:
+                    raise ValueError('RCON authentication failed')
+                # A busy game thread sends id 0 "Keep Alive" packets before the answer.
+                if identifier == request:
+                    return packet[8:-2].decode('utf-8', 'replace').strip()
+
+        exchange(1, 3, credential)
+        return exchange(2, 2, command)
+
+
+# --- installation ----------------------------------------------------------------
+
+def install(update, stopping, set_child):
+    """Download or update the game. Returns False when a stop was requested meanwhile."""
+    marker = STATE / 'installed'
+    STATE.mkdir(mode=0o700, exist_ok=True)
+    installed = marker.is_file() and EXECUTABLE.is_file()
+    if installed and not update:
+        log('Starting the installed ARK version; updates on start are turned off')
+        return True
+    log('Checking Steam for ARK updates' if installed else
+        'Downloading the ARK server from Steam (about 12 GB on the first start)')
+    command = [DOWNLOADER, '-app', str(STEAM_APP), '-os', 'windows', '-osarch', '64',
+               '-dir', str(SERVER), '-max-downloads', '8']
+    if not installed:
+        command.append('-validate')  # Verify files left by an interrupted download.
+    home = RUNTIME / 'downloader'
+    home.mkdir(parents=True, exist_ok=True)
+    child = subprocess.Popen(command, cwd=home, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT, text=True, errors='replace',
+                             env={'HOME': str(home), 'PATH': os.environ['PATH'], 'TMPDIR': str(home),
+                                  'DOTNET_SYSTEM_GLOBALIZATION_INVARIANT': '1'})
+    set_child(child)
+    changing, depot, reported, tail = False, None, -1, collections.deque(maxlen=5)
+    with child.stdout:
+        for line in child.stdout:
+            progress = re.match(r'\s*(\d{1,3})[.,]\d+%', line)
+            if progress is None:
+                started = re.match(r'Downloading depot (\d+)\s*$', line)
+                depot = started.group(1) if started else depot
+                if line.strip():
+                    tail.append(line.strip()[:300])
+                continue
+            if not changing:
+                changing = True
+                marker.unlink(missing_ok=True)
+            step = int(progress.group(1)) // 10 * 10
+            if depot == GAME_DEPOT and step > reported:
+                reported = step
+                log(f'Steam files: {step}%')
+    code = child.wait()
+    set_child(None)
+    if stopping.is_set():
+        return False
+    if code == 0 and EXECUTABLE.is_file():
+        marker.touch()
+        return True
+    for line in tail:
+        log('Steam: ' + line)
+    if installed and not changing:
+        log('The update check failed; starting the installed ARK version')
+        return True
+    raise Fail('The ARK download did not finish. Start the server again to continue it.')
+
+
+# --- Wine ------------------------------------------------------------------------
+
+def prepare_prefix(root):
+    """Build a small writable Windows prefix; Windows itself stays in the read-only image."""
+    source, prefix = PROTON / 'share/default_pfx', root / 'prefix'
+    shutil.rmtree(prefix, ignore_errors=True)
+    (prefix / 'drive_c').mkdir(parents=True)
+    (prefix / 'dosdevices').mkdir()
+    for name in ('system.reg', 'user.reg', 'userdef.reg'):
+        shutil.copyfile(source / name, prefix / name)
+    # Skip Wine's prefix update: the image already contains the matching files.
+    (prefix / '.update-timestamp').write_text('disable\n')
+    for entry in (source / 'drive_c').iterdir():
+        if entry.name == 'users':
+            shutil.copytree(entry, prefix / 'drive_c/users', symlinks=True, copy_function=shutil.copyfile)
+        else:
+            (prefix / 'drive_c' / entry.name).symlink_to(entry)
+    (prefix / 'dosdevices/c:').symlink_to('../drive_c')
+    (prefix / 'dosdevices/z:').symlink_to('/')
+    return prefix
+
+
+def wine_environment(prefix, home):
+    return {'HOME': str(home), 'PATH': f'{PROTON}/bin:' + os.environ['PATH'],
+            'WINEPREFIX': str(prefix), 'WINEARCH': 'wow64', 'WINEDEBUG': '-all',
+            'WINEFSYNC': '1', 'WINEESYNC': '1',
+            'WINEDLLPATH': f'{PROTON}/lib/wine',
+            'WINEDLLOVERRIDES': 'winemenubuilder.exe,mscoree,mshtml=d',
+            'SteamAppId': str(STEAM_APP), 'SteamGameId': str(STEAM_APP)}
+
+
+def game_command(settings):
+    command = ['wine', str(EXECUTABLE), settings['map'] + '?listen', f'-port={settings["port"]}',
+               f'-WinLiveMaxPlayers={settings["players"]}', '-NoBattlEye', '-servergamelog', '-log']
+    if settings['mods']:
+        command.append('-mods=' + settings['mods'])
+    return command
+
+
+# --- public port relay -----------------------------------------------------------
+
+def relay(listener, target, stopping):
+    """Forward UDP between the published port and the port the game advertises.
+
+    ARK's server list tells players to use the port the game is bound to. Squab
+    publishes a different one, so the game binds the public port number inside the
+    container and this loop connects it to the fixed container port.
+    """
+    selector = selectors.DefaultSelector()
+    listener.setblocking(False)
+    selector.register(listener, selectors.EVENT_READ, None)
+    clients = {}
+    sweep = time.monotonic() + 30
+
+    def close(address):
+        upstream, _ = clients.pop(address)
+        selector.unregister(upstream)
+        upstream.close()
+
+    while not stopping.is_set():
+        for key, _ in selector.select(1):
+            for _ in range(64):
+                try:
+                    if key.data is None:
+                        data, address = listener.recvfrom(65535)
+                        entry = clients.get(address)
+                        if entry is None:
+                            if len(clients) >= MAX_RELAY_CLIENTS:
+                                continue
+                            upstream = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                            upstream.setblocking(False)
+                            upstream.connect(target)
+                            selector.register(upstream, selectors.EVENT_READ, address)
+                            entry = clients[address] = [upstream, 0]
+                        entry[1] = time.monotonic()
+                        entry[0].send(data)
+                    else:
+                        if key.data not in clients:
+                            break
+                        listener.sendto(key.fileobj.recv(65535), key.data)
+                except BlockingIOError:
+                    break
+                except OSError:
+                    break  # For example ICMP "port unreachable" while the game starts.
+        now = time.monotonic()
+        if now >= sweep:
+            sweep = now + 30
+            for address in [a for a, entry in clients.items() if now - entry[1] > RELAY_IDLE_SECONDS]:
+                close(address)
+    for address in list(clients):
+        close(address)
+    selector.close()
+
+
+# --- lifecycle -------------------------------------------------------------------
+
+def follow_log(path, finished):
+    """Copy the game's own log to the console."""
+    stream = None
+    while True:
+        last = finished.is_set()
+        if stream is None:
+            try:
+                stream = path.open(encoding='utf-8-sig', errors='replace')
+            except OSError:
+                pass
+        if stream is not None:
+            for line in iter(lambda: stream.readline(4096), ''):
+                sys.stdout.write(line if line.endswith('\n') else line + '\n')
+            sys.stdout.flush()
+        if last:
+            return
+        finished.wait(1)
+
+
+def console(stopping, request_stop):
+    while True:
+        line = sys.stdin.readline(4097)
+        if not line:
+            return
+        if len(line) > 4096:
+            log('Console command is too long')
+            return
+        command = line.strip()
+        if command == 'stop':
+            request_stop()
+        elif not command:
+            continue
+        elif stopping.is_set():
+            log('The server is stopping')
+        else:
+            command = 'SaveWorld' if command == 'save' else command
+            try:
+                log(rcon(command, 120) or 'Command sent')
+            except (OSError, ValueError):
+                log('ARK did not answer the command')
+
+
+def run(settings):
+    stopping = threading.Event()
+    downloader = {}
+
+    def set_child(child):
+        downloader['child'] = child
+        if child is not None and stopping.is_set():
+            child.terminate()
+
+    def request_stop(*_):
+        stopping.set()
+        child = downloader.get('child')
+        if child is not None:
+            child.terminate()
+
+    signal.signal(signal.SIGTERM, request_stop)
+    signal.signal(signal.SIGINT, request_stop)
+    threading.Thread(target=console, args=(stopping, request_stop), daemon=True).start()
+    scrub(SETTINGS)
+    if not install(settings['update'], stopping, set_child) or stopping.is_set():
+        log('Stopped before ARK started')
+        return 0
+    admin = settings['admin'] or secrets.token_hex(24)
+    atomic_private(RCON_AUTH, admin.encode())
+    configure(SETTINGS, settings, admin)
+    GAME_LOG.parent.mkdir(parents=True, exist_ok=True)
+    if GAME_LOG.exists():
+        GAME_LOG.replace(GAME_LOG.with_name('ShooterGame-previous.log'))
+    home = RUNTIME / 'home'
+    home.mkdir(exist_ok=True)
+    environment = wine_environment(prepare_prefix(RUNTIME), home)
+    ended = threading.Event()
+    threads = [threading.Thread(target=follow_log, args=(GAME_LOG, ended))]
+    if settings['port'] != GAME_PORT:
+        listener = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 * 1024 * 1024)
+        listener.bind(('0.0.0.0', GAME_PORT))
+        threads.append(threading.Thread(target=relay, args=(listener, ('127.0.0.1', settings['port']), ended)))
+        log(f'ARK advertises port {settings["port"]}; traffic is relayed from port {GAME_PORT}')
+    log(f'Starting ARK on {settings["map"]}')
+    child = subprocess.Popen(game_command(settings), cwd=BINARIES, env=environment,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for thread in threads:
+        thread.start()
+    try:
+        requested = False
+        while child.poll() is None:
+            if stopping.is_set() and not requested:
+                try:
+                    # ARK saves the world before it closes.
+                    rcon('DoExit', 30)
+                    requested = True
+                    log('ARK is saving the world and stopping')
+                except (OSError, ValueError):
+                    pass  # Still starting; Wing owns the force-stop deadline.
+            time.sleep(0.25)
+    finally:
+        ended.set()
+        for thread in threads:
+            thread.join(5)
+        subprocess.run(['wineserver', '-k'], env=environment, check=False,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        scrub(SETTINGS)
+    # Wine passes the game's exit code on; a requested stop is always clean.
+    if requested:
+        return 0
+    log(f'ARK exited unexpectedly with code {child.returncode}')
+    return child.returncode or 1
+
+
+def main():
+    os.umask(0o077)
+    if sys.argv[1:] == ['--healthcheck']:
+        # Answered by the game thread, so it succeeds only once the map is running.
+        return 0 if rcon('ListPlayers', 12) else 1
+    if sys.argv[1:]:
+        raise Fail('Extra arguments are not supported', 64)
+    settings = configuration(os.environ)
+    RUNTIME.mkdir(mode=0o700, exist_ok=True)
+    return run(settings)
+
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main())
+    except Fail as error:
+        log(str(error))
+        sys.exit(error.code)
+    except (OSError, ValueError, struct.error):
+        # Never print tracebacks: they could contain credentials or private settings.
+        log('ARK launcher failed')
+        sys.exit(70)

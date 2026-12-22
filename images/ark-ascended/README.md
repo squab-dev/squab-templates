@@ -1,0 +1,114 @@
+# ARK: Survival Ascended
+
+ARK: Survival Ascended dedicated server, linux/amd64. Studio Wildcard publishes a
+Windows server only, so the image runs it with Wine from a pinned
+[GE-Proton](https://github.com/GloriousEggroll/proton-ge-custom) release. No GPU,
+display, Steam account or game purchase is needed on the server.
+
+The image contains Squab's launcher, Python, the 64-bit Wine files and
+[DepotDownloader](https://github.com/SteamRE/DepotDownloader). It contains no ARK
+files: each server downloads them from Steam (app 2430930, anonymous) into its own
+`/data`. DepotDownloader is used because SteamCMD needs 32-bit libraries that Wolfi
+does not have.
+
+## Requirements
+
+| Resource | Minimum | Measured |
+| --- | --- | --- |
+| Memory | 16 GiB | About 10.5 GiB on an empty TheIsland world; larger maps, mods and players need more |
+| Disk | 40 GiB | 14 GiB installed (12 GB download); updates need temporary space |
+| CPU | 4 cores | One busy core while loading, about half a core when idle |
+
+A stopped backup contains the installed game as well as the world, so each one is
+about 14 GiB. Leave room for that on the node.
+
+The first start downloads the game within the 900-second readiness limit, which
+needs roughly 150 Mbit/s. If the limit is missed, start the server again: the
+download continues where it stopped.
+
+## Settings
+
+| Field | Meaning |
+| --- | --- |
+| `ARK_SERVER_NAME` | Name in the server list, up to 63 characters |
+| `ARK_MAP` | Map to load. Each map keeps its own save |
+| `ARK_MAX_PLAYERS` | 1 to 100, default 20 |
+| `ARK_SERVER_PASSWORD` | Optional join password (write-only) |
+| `ARK_ADMIN_PASSWORD` | Optional password for `enablecheats` in the game (write-only). When unset, a random one is used and nobody can become admin in the game |
+| `ARK_MODS` | CurseForge project IDs separated by commas. ARK downloads them itself |
+| `ARK_PUBLIC_PORT` | The server's public port, needed for the in-game server list (see below) |
+| `ARK_UPDATE_ON_START` | Check Steam for a new version at every start, default on |
+
+Every field can be changed while the server is stopped. All other ARK settings,
+such as rates and PvE, are in
+`/data/server/ShooterGame/Saved/Config/WindowsServer/GameUserSettings.ini` and
+`Game.ini` next to it. Edit them while the server is stopped. The launcher only
+manages the server name, passwords and RCON in that file and keeps everything else.
+
+## Joining and the public port
+
+Squab gives every server a public address such as `play.example.com:27001`. Players
+on PC can connect directly from ARK's console with `open play.example.com:27001`.
+
+ARK's own server list sends players to the port the game itself uses, which is 7777
+inside the container and therefore wrong from outside. Copy the port of the public
+address into `ARK_PUBLIC_PORT` and restart. ARK then uses that port number, and the
+launcher relays traffic between it and the container's port 7777. This also requires
+that the node reaches the Internet from the same public IP that players connect to.
+Change the field again when the server's public port changes.
+
+Only the UDP game port is published. RCON (TCP 27020) stays inside the container.
+
+## Console, readiness and stopping
+
+`save` saves the world and `stop` saves and stops. Any other line is sent to ARK as an
+admin command, for example `ListPlayers`, `ServerChat Hello` or `KickPlayer <id>`.
+
+The health check asks the game for its player list over local RCON, so the server is
+ready only when the map is running. A new world is busy for about two minutes after
+loading. `stop`, SIGTERM and SIGINT all use ARK's `DoExit`, which saves first and took
+about 40 seconds on an empty world.
+
+## Updates and data
+
+At start the launcher compares the installed files with Steam and downloads only what
+changed. When Steam is unreachable, it starts the installed version and says so. When
+an update is interrupted, the server does not start with mixed files; the next start
+finishes it. Players need the same version as the server, so restart it after ARK
+updates. Existing servers keep their container image until a confirmed upgrade.
+
+`/data` holds only regular files, as Wing's backups require. Wine's Windows prefix is
+rebuilt in `/tmp` at each start. ARK writes the passwords into
+`GameUserSettings.ini` while it runs, and the launcher removes them when the server
+stops. After a forced stop they stay in that file until the next start, so a backup
+made in between contains them.
+
+There are no live snapshots: ARK has no command that pauses autosave.
+
+## Build and test
+
+```sh
+make check build GAME=ark-ascended
+make smoke GAME=ark-ascended
+```
+
+CI checks input validation, Wine and the Steam downloader under Wing's container
+limits, because the game does not fit on a CI runner. Run the full test on a machine
+with 16 GB of free memory and 40 GB of free disk:
+
+```sh
+ARK_SMOKE_FULL=1 make smoke GAME=ark-ascended
+```
+
+## Limits
+
+- BattlEye is turned off (`-NoBattlEye`); it has not been tested under Wine.
+- Clusters and transfers between servers are not supported.
+- A real player joining through the Squab gateway, the in-game server list, mods and
+  maps other than TheIsland still need an operator test.
+
+## Sources
+
+- [Dedicated server setup, ARK Official Community Wiki](https://ark.wiki.gg/wiki/Dedicated_server_setup)
+- [GE-Proton 11-19](https://github.com/GloriousEggroll/proton-ge-custom/releases/tag/GE-Proton11-19)
+- [DepotDownloader 3.4.0](https://github.com/SteamRE/DepotDownloader/releases/tag/DepotDownloader_3.4.0), GPL-2.0
