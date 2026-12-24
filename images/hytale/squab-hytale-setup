@@ -291,16 +291,26 @@ def apply_staged_update(game, receipt, pin):
 
 
 def healthcheck():
+    """Return the ready server's status, or None when it is not ready."""
     try:
         with urllib.request.urlopen('http://127.0.0.1:5521/ready', timeout=2) as response:
-            return response.status == 200 and json.loads(response.read(1024)) == {'ready': True}
+            status = json.loads(response.read(1024))
+            if response.status == 200 and isinstance(status, dict) and status.get('ready') is True:
+                return status
     except (OSError, ValueError):
-        return False
+        pass
+    return None
 
 
 def main():
     if sys.argv[1:] == ['--healthcheck']:
-        return 0 if healthcheck() else 1
+        status = healthcheck()
+        if status is None:
+            return 1
+        players = status.get('players')
+        if type(players) is int and players >= 0:
+            print(json.dumps({'players': players}))
+        return 0
     if sys.argv[1:]:
         fail('Configure Hytale through supported settings, not extra arguments')
     port, heap, profile = settings()

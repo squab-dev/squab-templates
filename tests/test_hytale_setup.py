@@ -224,10 +224,20 @@ class HytaleSetupTests(unittest.TestCase):
 
     def test_health_refuses_missing_unhealthy_or_invalid_response(self):
         with patch.object(setup.urllib.request, 'urlopen', side_effect=OSError):
-            self.assertFalse(setup.healthcheck())
-        for code, body, expected in [(200, b'{"ready":true}', True), (503, b'{"ready":true}', False),
+            self.assertIsNone(setup.healthcheck())
+        for code, body, expected in [(200, b'{"ready":true}', True), (200, b'{"ready":true,"players":3}', True),
+                                     (200, b'[]', False), (503, b'{"ready":true}', False),
                                      (200, b'{"ready":false}', False), (200, b'not-json', False)]:
             response = io.BytesIO(body)
             response.status = code
             with patch.object(setup.urllib.request, 'urlopen', return_value=response):
-                self.assertEqual(setup.healthcheck(), expected)
+                self.assertEqual(setup.healthcheck() is not None, expected)
+
+    def test_health_check_prints_only_a_valid_player_count(self):
+        for players, expected in [(0, '{"players": 0}\n'), (3, '{"players": 3}\n'),
+                                  (-1, ''), (True, ''), ('3', ''), (None, '')]:
+            output = io.StringIO()
+            with patch.object(setup, 'healthcheck', return_value={'ready': True, 'players': players}), \
+                    patch.object(setup.sys, 'argv', ['setup', '--healthcheck']), patch('sys.stdout', output):
+                self.assertEqual(setup.main(), 0)
+            self.assertEqual(output.getvalue(), expected)

@@ -88,12 +88,12 @@ def configure(data, password, server_name, players):
                    + ','.join(key + '=' + value for key, value in settings.items()) + ')\n')
 
 
-def api(method, endpoint, payload=None):
+def api(method, endpoint, payload=None, timeout=2):
     password = AUTH.read_text().strip()
     if not re.fullmatch('[0-9a-f]{64}', password):
         raise ValueError('Invalid management credential')
     authorization = base64.b64encode(('admin:' + password).encode()).decode()
-    connection = http.client.HTTPConnection('127.0.0.1', API_PORT, timeout=2)
+    connection = http.client.HTTPConnection('127.0.0.1', API_PORT, timeout=timeout)
     try:
         connection.request(method, '/v1/api/' + endpoint,
                            None if payload is None else json.dumps(payload),
@@ -115,6 +115,16 @@ def healthy():
                     for key in ('version', 'worldguid')))
 
 
+def player_count():
+    """Connected players, or None when unknown. Never affects health."""
+    try:
+        metrics = json.loads(api('GET', 'metrics', timeout=1))
+    except (OSError, ValueError, http.client.HTTPException):
+        return None
+    count = metrics.get('currentplayernum') if isinstance(metrics, dict) else None
+    return count if type(count) is int and count >= 0 else None
+
+
 def integer(name, default, lower, upper):
     value = os.environ.get(name, str(default))
     if not value.isascii() or not value.isdecimal() or not lower <= int(value) <= upper:
@@ -125,7 +135,12 @@ def integer(name, default, lower, upper):
 def main():
     os.umask(0o077)
     if sys.argv[1:] == ['--healthcheck']:
-        return 0 if healthy() else 1
+        if not healthy():
+            return 1
+        players = player_count()
+        if players is not None:
+            print(json.dumps({'players': players}))
+        return 0
     if sys.argv[1:]:
         raise ValueError('Extra arguments are not supported')
     port = integer('PALWORLD_PORT', 8211, 1024, 65535)

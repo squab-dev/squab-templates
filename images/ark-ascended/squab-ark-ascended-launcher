@@ -6,6 +6,7 @@ into /data, starts it with the pinned Proton build of Wine and translates Squab'
 stdin lifecycle commands into requests on the game's private RCON port.
 """
 import collections
+import json
 import os
 from pathlib import Path
 import re
@@ -248,6 +249,16 @@ def rcon(command, timeout, port=RCON_PORT):
 
         exchange(1, 3, credential)
         return exchange(2, 2, command)
+
+
+def player_count(answer):
+    """Count ListPlayers entries such as "0. Name, 0002abc". None means unknown, never empty."""
+    if answer == 'No Players Connected':
+        return 0
+    lines = [line.strip() for line in answer.splitlines() if line.strip()]
+    if lines and all(re.fullmatch(r'\d+\. .*, ?[0-9A-Za-z]+', line) for line in lines):
+        return len(lines)
+    return None
 
 
 # --- installation ----------------------------------------------------------------
@@ -517,7 +528,11 @@ def main():
     os.umask(0o077)
     if sys.argv[1:] == ['--healthcheck']:
         # Answered by the game thread, so it succeeds only once the map is running.
-        return 0 if rcon('ListPlayers', 12) else 1
+        answer = rcon('ListPlayers', 12)
+        players = player_count(answer)
+        if players is not None:
+            print(json.dumps({'players': players}))
+        return 0 if answer else 1
     if sys.argv[1:]:
         raise Fail('Extra arguments are not supported', 64)
     settings = configuration(os.environ)

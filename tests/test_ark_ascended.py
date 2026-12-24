@@ -1,3 +1,4 @@
+import io
 import importlib.machinery
 import importlib.util
 import json
@@ -156,6 +157,22 @@ class ArkAscendedTests(unittest.TestCase):
             self.rcon([packet(-1, 2, b'')])
         with self.assertRaises(ValueError):
             self.rcon([struct.pack('<i', 2**30)])
+
+    def test_unrecognised_player_lists_are_unknown_not_empty(self):
+        for answer, expected in [('No Players Connected', 0), ('0. Okan, 0002abc', 1),
+                                 ('0. A, B, 0002abc\n1. Ü 2, 0002def', 2), ('', None),
+                                 ('Server received, But no response!!', None), ('0. A, 0002abc\nbroken', None)]:
+            with self.subTest(answer=answer):
+                self.assertEqual(ark.player_count(answer), expected)
+
+    def test_health_check_reports_players_without_depending_on_them(self):
+        for answer, code, expected in [('No Players Connected', 0, '{"players": 0}\n'),
+                                       ('Server received, But no response!!', 0, ''), ('', 1, '')]:
+            output = io.StringIO()
+            with self.subTest(answer=answer), patch.object(ark, 'rcon', return_value=answer), \
+                    patch.object(ark.sys, 'argv', ['ark', '--healthcheck']), patch('sys.stdout', output):
+                self.assertEqual(ark.main(), code)
+                self.assertEqual(output.getvalue(), expected)
 
     def fake_download(self, temporary, script, installed):
         root = Path(temporary)

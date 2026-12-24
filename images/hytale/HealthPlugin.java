@@ -15,7 +15,7 @@ import com.hypixel.hytale.common.util.java.ManifestUtil;
 import com.hypixel.hytale.server.core.update.UpdateService;
 
 
-/** Loopback-only readiness; never exposes tokens, profiles or world contents. */
+/** Loopback-only readiness and player count; never exposes tokens, profiles or world contents. */
 public final class HealthPlugin extends JavaPlugin {
     private HttpServer http;
     private volatile boolean updateChecked;
@@ -34,7 +34,9 @@ public final class HealthPlugin extends JavaPlugin {
                         return;
                     }
                     boolean ready = ready();
-                    byte[] body = (ready ? "{\"ready\":true}" : "{\"ready\":false}")
+                    byte[] body = (ready
+                        ? "{\"ready\":true,\"players\":" + Universe.get().getPlayerCount() + "}"
+                        : "{\"ready\":false}")
                         .getBytes(StandardCharsets.UTF_8);
                     exchange.getResponseHeaders().set("Content-Type", "application/json");
                     exchange.sendResponseHeaders(ready ? 200 : 503, body.length);

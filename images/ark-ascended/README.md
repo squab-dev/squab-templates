@@ -65,7 +65,8 @@ Only the UDP game port is published. RCON (TCP 27020) stays inside the container
 admin command, for example `ListPlayers`, `ServerChat Hello` or `KickPlayer <id>`.
 
 The health check asks the game for its player list over local RCON, so the server is
-ready only when the map is running. A new world is busy for about two minutes after
+ready only when the map is running. It prints the number of players as
+`{"players": 0}`, or nothing when ARK's answer is not recognised. A new world is busy for about two minutes after
 loading. `stop`, SIGTERM and SIGINT all use ARK's `DoExit`, which saves first and took
 about 40 seconds on an empty world.
 

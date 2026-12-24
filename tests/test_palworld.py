@@ -1,3 +1,4 @@
+import io
 import importlib.machinery
 import importlib.util
 import json
@@ -57,6 +58,26 @@ class PalworldTests(unittest.TestCase):
                                    ({'version':'v1'}, False), ([], False)]:
             with self.subTest(response=response), patch.object(palworld, 'api', return_value=json.dumps(response)):
                 self.assertEqual(bool(palworld.healthy()), expected)
+
+    def test_player_count_is_unknown_unless_valid(self):
+        for body, expected in [(b'{"currentplayernum":0}', 0), (b'{"currentplayernum":4}', 4),
+                               (b'{"currentplayernum":true}', None), (b'{"currentplayernum":-1}', None),
+                               (b'{}', None), (b'[]', None), (b'no', None)]:
+            with self.subTest(body=body), patch.object(palworld, 'api', return_value=body):
+                self.assertEqual(palworld.player_count(), expected)
+        with patch.object(palworld, 'api', side_effect=OSError):
+            self.assertIsNone(palworld.player_count())
+
+    def test_health_check_reports_players_without_depending_on_them(self):
+        for healthy, players, code, expected in [(True, 2, 0, '{"players": 2}\n'), (True, None, 0, ''),
+                                                 (False, 2, 1, '')]:
+            output = io.StringIO()
+            with self.subTest(healthy=healthy, players=players), \
+                    patch.object(palworld, 'healthy', return_value=healthy), \
+                    patch.object(palworld, 'player_count', return_value=players), \
+                    patch.object(palworld.sys, 'argv', ['palworld', '--healthcheck']), patch('sys.stdout', output):
+                self.assertEqual(palworld.main(), code)
+                self.assertEqual(output.getvalue(), expected)
 
     def test_bounded_launch_settings(self):
         for value in ['0', '33', '-1', '1; touch file', '9' * 5000, '\u0661']:

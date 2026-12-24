@@ -100,6 +100,9 @@ guaranteed to be consistent. Its native `backup` command needs `--backup-dir`
 and writes its own archive, which does not fit Wing's copy-then-resume model.
 Adding `live_snapshot` needs an owner-authorized world to prove a restore.
 
+The health check prints the number of connected players as `{"players": 0}`, or
+nothing when the count is unknown.
+
 ## Updates on restart
 
 Every startup checks Hytale's official release channel using this server owner's
