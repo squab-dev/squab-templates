@@ -1,14 +1,14 @@
 {
-  "version": "v0.2.10",
-  "source": "b62446eb24036628fbad4cc40ae68f98e7c184d9",
+  "version": "v0.2.11",
+  "source": "ef1d12a8335d2c335247e5a8cf1570c4ccb095dc",
   "release_tools": "b5f2c283cc69146cf608119016e0da6b680cf1eb4656e1ae5c2d4d4a552711cf",
   "images": {
     "ark-ascended": {
-      "build": "a5eacaaa510ddf050e252f0571a0d9adf88241c0dbf05e6a1c64f60fe5137e7a",
+      "build": "7d68e8764a110a15227cca0b261d808ae7af12ceb3c062847d83e286fe53fd3f",
       "template": "adb63333b60ce76642fbd6ccdcca3e91deee8c10d24c05b46a6c8d41b0fd14e2",
-      "image": "ghcr.io/squab-dev/squab-templates/ark-ascended:0.2.10",
-      "verified_image": "ghcr.io/squab-dev/squab-templates/ark-ascended@sha256:d71d82f2f32342ba90a2d9caa535bb9ed194f5d6d34c7a3ed1f04aec1b617ccb",
-      "manifest": "releases/ark-ascended/0.2.10.json"
+      "image": "ghcr.io/squab-dev/squab-templates/ark-ascended:0.2.11",
+      "verified_image": "ghcr.io/squab-dev/squab-templates/ark-ascended@sha256:0505afe9ee36a4e35ae15a2765119886ff2aacb903292fed2ae856c00f844d6a",
+      "manifest": "releases/ark-ascended/0.2.11.json"
     },
     "curseforge": {
       "build": "64e920f8e080c28908093d7905320dd6ac04d00f8a2f564f65923f57d33c7389",
@@ -18,18 +18,18 @@
       "manifest": "releases/curseforge/0.2.10.json"
     },
     "hytale": {
-      "build": "a379f394ff2869fc203cf5d81b6872501b1cdc50525f69bae5af8ad4e44c9055",
+      "build": "8571d742ccec8b3adc4dc5d74ea99fbc7a2a7d91a9d9591a70d74d3b2975c8b5",
       "template": "b120700375bab23c98664d74f1168b4f1fce9cde02abc0b26afdcb518bad632b",
-      "image": "ghcr.io/squab-dev/squab-templates/hytale:0.2.10",
-      "verified_image": "ghcr.io/squab-dev/squab-templates/hytale@sha256:1e1906ba8a2ef3c98f15e3ca2fd142051c68dc274e96576f931a2b7b50999305",
-      "manifest": "releases/hytale/0.2.10.json"
+      "image": "ghcr.io/squab-dev/squab-templates/hytale:0.2.11",
+      "verified_image": "ghcr.io/squab-dev/squab-templates/hytale@sha256:8de4fb016655b856cafcfb8797e1fddb5c55a21b44d4f6827d98dd39f1121b52",
+      "manifest": "releases/hytale/0.2.11.json"
     },
     "palworld": {
-      "build": "307acf404dee9e72d09635b437154b41df49336ed9d73e19bcd14da40f7598eb",
+      "build": "0c39ac9a852ad3e775d26e2a9cb05294d326044fe7c755de51fbf3000e661421",
       "template": "bae9a43638b884b9913fa909565331a31288d0857d251bc98658797f859964c5",
-      "image": "ghcr.io/squab-dev/squab-templates/palworld:0.2.10",
-      "verified_image": "ghcr.io/squab-dev/squab-templates/palworld@sha256:c851073a316b2b5917d7dbc17c503c8403198a5f2065141672f1c19af00a20ab",
-      "manifest": "releases/palworld/0.2.10.json"
+      "image": "ghcr.io/squab-dev/squab-templates/palworld:0.2.11",
+      "verified_image": "ghcr.io/squab-dev/squab-templates/palworld@sha256:fb56e4d269723e268b7cb76a37ae6a3b2eac992bbeb5eae4910ff985a4ef35df",
+      "manifest": "releases/palworld/0.2.11.json"
     },
     "paper": {
       "build": "c9e800ccf9b5b6b71360993fd488ff8a5f4a9de409d3180bde07c8225de449ad",
