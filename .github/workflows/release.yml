@@ -61,6 +61,12 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: build/artifacts
+      # The step above adds a directory per artifact only when there are several.
+      # Without image builds the plan is the only one, so fetch it by name.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-plan
+          path: build/release-plan
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Log in to GHCR for release tags
@@ -72,4 +78,4 @@ jobs:
       - name: Generate catalog, tag and GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 tools/publish-release.py --plan build/artifacts/release-plan/plan.json --artifacts build/artifacts
+        run: python3 tools/publish-release.py --plan build/release-plan/plan.json --artifacts build/artifacts
