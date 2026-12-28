@@ -37,3 +37,8 @@ list, mods, and maps other than The Island. BattlEye is switched off.
 
 The catalog uses `container_health` (protocol 1.5) and sensitive fields (protocol
 1.9). Merging to main releases the template and adds it to the catalog.
+
+Memory minimum, 2026-12-28: lowered from 16 GiB to 13 GiB. A running Ragnarok
+server without players or mods held 11.5 GiB of memory that cannot be reclaimed
+(measured 2026-12-27 under a 16 GiB limit). Wing gives servers no swap, so a 10 GiB
+limit would not be enough. A start under a 13 GiB limit has not been tested.

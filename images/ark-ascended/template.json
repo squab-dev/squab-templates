@@ -15,7 +15,7 @@
     "/usr/local/bin/squab-ark-ascended-launcher"
   ],
   "minimum_limits": {
-    "memory_mib": 16384,
+    "memory_mib": 13312,
     "disk_mib": 40960,
     "cpu_millicores": 4000
   },

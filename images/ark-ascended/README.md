@@ -15,7 +15,7 @@ does not have.
 
 | Resource | Minimum | Measured |
 | --- | --- | --- |
-| Memory | 16 GiB | About 10.5 GiB on an empty TheIsland world; larger maps, mods and players need more |
+| Memory | 13 GiB | Without players: about 10.5 GiB on TheIsland, 11.5 GiB on Ragnarok. Players, mods and larger maps need more; 16 GiB is a safer choice for them |
 | Disk | 40 GiB | 14 GiB installed (12 GB download); updates need temporary space |
 | CPU | 4 cores | One busy core while loading, about half a core when idle |
 
