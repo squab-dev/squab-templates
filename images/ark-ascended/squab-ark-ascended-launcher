@@ -33,6 +33,7 @@ GAME_LOG = SAVED / 'Logs/ShooterGame.log'
 PROTON = Path('/opt/proton')
 DOWNLOADER = '/opt/depotdownloader/DepotDownloader'
 RUNTIME = Path('/tmp/ark')
+DOWNLOADING = RUNTIME / 'downloading'  # Exists while the game's files are checked or fetched.
 RCON_AUTH = RUNTIME / 'rcon-password'
 SECRETS = '/run/squab/secrets/'
 STEAM_APP = 2430930
@@ -291,6 +292,8 @@ def install(update, stopping, set_child):
             if progress is None:
                 started = re.match(r'Downloading depot (\d+)\s*$', line)
                 depot = started.group(1) if started else depot
+                if started and depot == GAME_DEPOT:
+                    DOWNLOADING.touch()
                 if line.strip():
                     tail.append(line.strip()[:300])
                 continue
@@ -302,6 +305,7 @@ def install(update, stopping, set_child):
                 reported = step
                 log(f'Steam files: {step}%')
     code = child.wait()
+    DOWNLOADING.unlink(missing_ok=True)
     set_child(None)
     if stopping.is_set():
         return False
@@ -314,6 +318,27 @@ def install(update, stopping, set_child):
         log('The update check failed; starting the installed ARK version')
         return True
     raise Fail('The ARK download did not finish. Start the server again to continue it.')
+
+
+def downloaded():
+    """The bytes of the game that are there and all it will have; None when nothing is missing.
+
+    DepotDownloader creates every file at its full size and fills it afterwards. It names a
+    percentage only when a whole file is done, and the largest have several gigabytes.
+    """
+    done = total = 0
+    for folder, folders, files in os.walk(SERVER):
+        folders[:] = [name for name in folders
+                      if Path(folder, name) not in (SAVED, SERVER / '.DepotDownloader')]
+        for name in files:
+            try:
+                info = os.lstat(os.path.join(folder, name))
+            except FileNotFoundError:
+                continue  # Replaced a moment ago.
+            if stat.S_ISREG(info.st_mode):
+                done += min(info.st_size, info.st_blocks * 512)
+                total += info.st_size
+    return (done, total) if done < total else None
 
 
 # --- Wine ------------------------------------------------------------------------
@@ -527,6 +552,11 @@ def run(settings):
 def main():
     os.umask(0o077)
     if sys.argv[1:] == ['--healthcheck']:
+        if DOWNLOADING.exists():
+            progress = downloaded()
+            if progress:
+                print(json.dumps({'download': dict(zip(('bytes', 'total_bytes'), progress))}))
+            return 1
         # Answered by the game thread, so it succeeds only once the map is running.
         answer = rcon('ListPlayers', 12)
         players = player_count(answer)

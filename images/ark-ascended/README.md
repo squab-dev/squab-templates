@@ -25,9 +25,10 @@ dated autosaves. That is about 70 MB for a young Ragnarok world. Restoring a bac
 keeps the installed game and the autosaves. A Wing older than 0.16.0 copies
 everything, which takes about 16 GB for each backup.
 
-The first start downloads the game within the 900-second readiness limit, which
-needs roughly 150 Mbit/s. If the limit is missed, start the server again: the
-download continues where it stopped.
+The first start downloads the game and may take as long as the download moves. A
+Wing older than 0.17.0 ends the start after the 900-second readiness limit, so there
+the download needs roughly 150 Mbit/s. A start that ended early or was cancelled is no
+loss: the next one continues the download where it stopped.
 
 ## Settings
 
@@ -69,7 +70,11 @@ admin command, for example `ListPlayers`, `ServerChat Hello` or `KickPlayer <id>
 
 The health check asks the game for its player list over local RCON, so the server is
 ready only when the map is running. It prints the number of players as
-`{"players": 0}`, or nothing when ARK's answer is not recognised. A new world is busy for about two minutes after
+`{"players": 0}`, or nothing when ARK's answer is not recognised. While Steam's files
+are fetched it fails and prints how much is on the disk, for example
+`{"download": {"bytes": 5476083302, "total_bytes": 14948421632}}`. DepotDownloader
+creates all files at their full size first, so the total is known from the beginning.
+An update counts the whole game, not only what changed. A new world is busy for about two minutes after
 loading. `stop`, SIGTERM and SIGINT all use ARK's `DoExit`, which saves first and took
 about 40 seconds on an empty world.
 
