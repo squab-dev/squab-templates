@@ -3,7 +3,8 @@ import importlib.machinery
 import importlib.util
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+import re
 import socket
 import struct
 import tempfile
@@ -64,6 +65,33 @@ class ArkAscendedTests(unittest.TestCase):
                            'ARK_MODS': ','.join(['1' * 10] * 64)[:fields['ARK_MODS']['maxLength']]})
         for name in ('ARK_SERVER_PASSWORD', 'ARK_ADMIN_PASSWORD'):
             self.assertTrue(fields[name]['sensitive'])
+
+    def test_backups_hold_what_people_made_and_not_the_game(self):
+        template = json.loads((ROOT / 'images/ark-ascended/template.json').read_text())
+        include, exclude = template['backup']['include'], template['backup']['exclude']
+        patterns = ['[^/]*'.join(map(re.escape, pattern.split('*'))) for pattern in exclude]
+
+        def kept_in_backup(path):
+            parents = [path, *map(str, PurePosixPath(path).parents)]
+            return (any(parent in include for parent in parents)
+                    and not any(re.fullmatch(pattern, parent) for pattern in patterns for parent in parents))
+
+        saved, binaries, log, executable, state = (
+            str(path.relative_to(ark.DATA)) for path in (ark.SAVED, ark.BINARIES, ark.GAME_LOG, ark.EXECUTABLE, ark.STATE))
+        world = f'{saved}/SavedArks/Ragnarok_WP'
+        for path in [f'{world}/Ragnarok_WP.ark', f'{world}/0002abc.arkprofile', f'{world}/1234567890.arktribe',
+                     f'{world}/0002abc.profilebak', f'{world}/1234567890.tribebak',
+                     f'{saved}/Config/WindowsServer/GameUserSettings.ini', f'{saved}/Config/WindowsServer/Game.ini',
+                     f'{saved}/SaveGames/mod.sav', f'{binaries}/BanList.txt',
+                     f'{binaries}/PlayersExclusiveJoinList.txt', f'{binaries}/PlayersJoinNoCheckList.txt']:
+            with self.subTest(path=path):
+                self.assertTrue(kept_in_backup(path))
+        for path in [executable, log, f'{state}/installed', 'server/ShooterGame/Content/Paks/pakchunk0-WindowsServer.pak',
+                     f'{world}/Ragnarok_WP_29.12.2026_02.16.33.ark', f'{world}/Ragnarok_WP_29.12.2026_02.16.33.arkrbf',
+                     f'{world}/Ragnarok_WP_AntiCorruptionBackup.bak', f'{saved}/Cache/a/b', f'{saved}/ServerMetrics/a',
+                     f'{saved}/Crashes/a/b']:
+            with self.subTest(path=path):
+                self.assertFalse(kept_in_backup(path))
 
     def test_invalid_configuration_is_rejected(self):
         for name, value in [('ARK_MAP', 'TheIsland'), ('ARK_MAP', 'TheIsland_WP?cheat'), ('ARK_MAX_PLAYERS', '0'),

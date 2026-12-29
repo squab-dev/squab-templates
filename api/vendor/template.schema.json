@@ -509,6 +509,47 @@
       "format": "uri",
       "maxLength": 1024,
       "pattern": "^https://[^\\s]+$"
+    },
+    "backup": {
+      "type": "object",
+      "properties": {
+        "include": {
+          "type": "array",
+          "items": {
+            "allOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024,
+                "pattern": "^(?!/)(?!.*//)(?!.*\\/$)(?!\\.\\.?$)(?!\\.\\.?/)(?!.*\\/\\.\\.?(?:\\/|$))(?!.*\\\\)(?!.*[\\u0000-\\u001f\\u007f]).+$"
+              },
+              {
+                "type": "string",
+                "pattern": "^[^*]*$"
+              }
+            ]
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "exclude": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024,
+            "pattern": "^(?!/)(?!.*//)(?!.*\\/$)(?!\\.\\.?$)(?!\\.\\.?/)(?!.*\\/\\.\\.?(?:\\/|$))(?!.*\\\\)(?!.*[\\u0000-\\u001f\\u007f]).+$"
+          },
+          "maxItems": 32,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "include",
+        "exclude"
+      ],
+      "additionalProperties": false
     }
   },
   "required": [
@@ -558,6 +599,22 @@
           "required": [
             "snapshot"
           ]
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "backup"
+        ]
+      },
+      "then": {
+        "properties": {
+          "capabilities": {
+            "contains": {
+              "const": "stopped_backup"
+            }
+          }
         }
       }
     }

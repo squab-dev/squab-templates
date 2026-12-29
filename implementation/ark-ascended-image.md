@@ -42,3 +42,12 @@ Memory minimum, 2026-12-28: lowered from 16 GiB to 13 GiB. A running Ragnarok
 server without players or mods held 11.5 GiB of memory that cannot be reclaimed
 (measured 2026-12-27 under a 16 GiB limit). Wing gives servers no swap, so a 10 GiB
 limit would not be enough. A start under a 13 GiB limit has not been tested.
+
+Backups without the game files, 2026-12-29 (specification 0.3.41): the `backup` block
+names `Saved` and the three list files beside the server program. The files of a
+Ragnarok server that had run for several days were listed: of 16.5 GB, `Saved` held
+1.8 GB, and what the block covers was 70 MB. Steam's file list for app 2430930
+(manifest 5486247206577626702) has nothing below `Saved` and none of the three lists.
+The names of the lists are the ones the server program contains. That server had none
+of them yet, which is allowed. A real ARK server has not been started from a restored
+backup yet.
