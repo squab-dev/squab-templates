@@ -110,6 +110,23 @@
     "stopped_backup",
     "configuration"
   ],
+  "backup": {
+    "include": [
+      "server/ShooterGame/Binaries/Win64/BanList.txt",
+      "server/ShooterGame/Binaries/Win64/PlayersExclusiveJoinList.txt",
+      "server/ShooterGame/Binaries/Win64/PlayersJoinNoCheckList.txt",
+      "server/ShooterGame/Saved"
+    ],
+    "exclude": [
+      "server/ShooterGame/Saved/Cache",
+      "server/ShooterGame/Saved/Crashes",
+      "server/ShooterGame/Saved/Logs",
+      "server/ShooterGame/Saved/SavedArks/*/*.arkrbf",
+      "server/ShooterGame/Saved/SavedArks/*/*_*.*.*_*.*.*.ark",
+      "server/ShooterGame/Saved/SavedArks/*/*_AntiCorruptionBackup.bak",
+      "server/ShooterGame/Saved/ServerMetrics"
+    ]
+  },
   "test_only": false,
   "artwork_url": "https://raw.githubusercontent.com/squab-dev/squab-templates/main/artwork/ark-ascended.webp"
 }

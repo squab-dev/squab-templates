@@ -19,8 +19,11 @@ does not have.
 | Disk | 40 GiB | 14 GiB installed (12 GB download); updates need temporary space |
 | CPU | 4 cores | One busy core while loading, about half a core when idle |
 
-A stopped backup contains the installed game as well as the world, so each one is
-about 14 GiB. Leave room for that on the node.
+A backup holds the worlds, levels, tribes, settings and the ban and join lists. The
+game is left out, because it can be downloaded again, and so are logs and ARK's own
+dated autosaves. That is about 70 MB for a young Ragnarok world. Restoring a backup
+keeps the installed game and the autosaves. A Wing older than 0.16.0 copies
+everything, which takes about 16 GB for each backup.
 
 The first start downloads the game within the 900-second readiness limit, which
 needs roughly 150 Mbit/s. If the limit is missed, start the server again: the
