@@ -240,4 +240,21 @@ class HytaleSetupTests(unittest.TestCase):
             with patch.object(setup, 'healthcheck', return_value={'ready': True, 'players': players}), \
                     patch.object(setup.sys, 'argv', ['setup', '--healthcheck']), patch('sys.stdout', output):
                 self.assertEqual(setup.main(), 0)
-            self.assertEqual(output.getvalue(), expected)
+            self.assertEqual(output.getvalue(), expected if players != 3 else expected + '{"player_list": []}\n')
+
+    def test_health_check_names_the_players_that_the_plugin_names(self):
+        ben = {'id': '1ecb8b17-0049-4274-b3f9-2d1f977e3486', 'name': 'Ben'}
+        for named, expected in [([ben], [ben]), ([ben, {'id': 5, 'name': 'x'}, {'id': 'x'}, None], [ben]),
+                                (None, []), (5, []), ({'id': 'x', 'name': 'x'}, []),
+                                ([dict(ben, name='B' * 70)] * 100, [dict(ben, name='B' * 64)] * 32),
+                                ([dict(ben, id='1')] * 200, [dict(ben, id='1')] * 142)]:
+            status = json.dumps({'ready': True, 'players': 100, 'player_list': named}).encode()
+            response = io.BytesIO(status)
+            response.status = 200
+            output = io.StringIO()
+            with patch.object(setup.urllib.request, 'urlopen', return_value=response), \
+                    patch.object(setup.sys, 'argv', ['setup', '--healthcheck']), patch('sys.stdout', output):
+                self.assertEqual(setup.main(), 0)
+            self.assertLess(len(output.getvalue()), 4096)
+            count, names = map(json.loads, output.getvalue().splitlines())
+            self.assertEqual((count, names), ({'players': 100}, {'player_list': expected}))

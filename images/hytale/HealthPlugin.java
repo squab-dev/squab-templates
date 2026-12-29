@@ -4,18 +4,20 @@ import com.hypixel.hytale.server.core.HytaleServer;
 import com.hypixel.hytale.server.core.auth.ServerAuthManager;
 import com.hypixel.hytale.server.core.plugin.JavaPlugin;
 import com.hypixel.hytale.server.core.plugin.JavaPluginInit;
+import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.Universe;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.StringJoiner;
 import java.util.concurrent.TimeUnit;
 import com.hypixel.hytale.common.util.java.ManifestUtil;
 import com.hypixel.hytale.server.core.update.UpdateService;
 
 
-/** Loopback-only readiness and player count; never exposes tokens, profiles or world contents. */
+/** Loopback-only readiness and connected players; never exposes tokens, profiles or world contents. */
 public final class HealthPlugin extends JavaPlugin {
     private HttpServer http;
     private volatile boolean updateChecked;
@@ -35,7 +37,8 @@ public final class HealthPlugin extends JavaPlugin {
                     }
                     boolean ready = ready();
                     byte[] body = (ready
-                        ? "{\"ready\":true,\"players\":" + Universe.get().getPlayerCount() + "}"
+                        ? "{\"ready\":true,\"players\":" + Universe.get().getPlayerCount()
+                            + ",\"player_list\":" + playerList() + "}"
                         : "{\"ready\":false}")
                         .getBytes(StandardCharsets.UTF_8);
                     exchange.getResponseHeaders().set("Content-Type", "application/json");
@@ -50,6 +53,32 @@ public final class HealthPlugin extends JavaPlugin {
         } catch (IOException failure) {
             throw new IllegalStateException("Cannot start Squab readiness endpoint", failure);
         }
+    }
+
+    /** IDs and names as JSON. The health check reads 64 KiB, which 100 players always fit into. */
+    private static String playerList() {
+        StringJoiner list = new StringJoiner(",", "[", "]");
+        try {
+            int room = 100;
+            for (PlayerRef player : Universe.get().getPlayers()) {
+                if (room-- == 0) break;
+                list.add("{\"id\":\"" + player.getUuid() + "\",\"name\":\"" + escape(player.getUsername()) + "\"}");
+            }
+        } catch (RuntimeException | LinkageError unknown) {
+            // A later release may not have these calls. A server without names is still ready.
+        }
+        return list.toString();
+    }
+
+    private static String escape(String name) {
+        StringBuilder text = new StringBuilder();
+        name.codePoints().limit(64).forEach(character -> {
+            if (character < 0x20 || character == '"' || character == '\\')
+                text.append(String.format("\\u%04x", character));
+            else
+                text.appendCodePoint(character);
+        });
+        return text.toString();
     }
 
     private void checkStartupUpdate() {

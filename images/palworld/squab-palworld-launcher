@@ -18,6 +18,8 @@ DATA = Path('/data')
 AUTH = Path('/tmp/palworld-rest-password')
 API_PORT = 8212
 MAX_SETTINGS = 65536
+MAX_NAMES = 4000  # Docker keeps 4096 bytes of a health check, and the count comes first.
+PLAYER = r'[A-Za-z0-9_-]{1,64}'
 
 
 def settings_fields(text):
@@ -125,6 +127,47 @@ def player_count():
     return count if type(count) is int and count >= 0 else None
 
 
+def connected():
+    """IDs and names of the connected players, as far as they are known. Never affects health."""
+    try:
+        answer = json.loads(api('GET', 'players', timeout=1))
+    except (OSError, ValueError, http.client.HTTPException):
+        return []
+    entries = answer.get('players') if isinstance(answer, dict) else None
+    players = []
+    for entry in entries if isinstance(entries, list) else []:
+        # The rest of an entry, such as the address of the player, is nobody's business.
+        player, name = (entry.get('userId'), entry.get('name')) if isinstance(entry, dict) else (None, None)
+        if isinstance(player, str) and re.fullmatch(PLAYER, player) and isinstance(name, str) and name.strip():
+            players.append((player, name.strip()))
+    return players
+
+
+def player_list(players):
+    """Name the players in one line, as many of them as there is room for."""
+    entries, room = [], MAX_NAMES
+    for player, name in players:
+        entry = json.dumps({'id': player, 'name': name[:64]})
+        room -= len(entry) + 2
+        if room < 0:
+            break
+        entries.append(entry)
+    return '{"player_list": [' + ', '.join(entries) + ']}'
+
+
+def player_command(command):
+    """Kick, ban or unban a player by ID. Returns what to say, or None for any other command."""
+    found = re.fullmatch(f'(kick|ban|unban) ({PLAYER})', command)
+    if not found:
+        return None
+    action, player = found.groups()
+    try:
+        api('POST', action, {'userid': player})
+    except (OSError, ValueError, http.client.HTTPException):
+        return f'Palworld did not {action} {player}'
+    return {'kick': 'Kicked', 'ban': 'Banned', 'unban': 'Unbanned'}[action] + ' ' + player
+
+
 def integer(name, default, lower, upper):
     value = os.environ.get(name, str(default))
     if not value.isascii() or not value.isdecimal() or not lower <= int(value) <= upper:
@@ -138,7 +181,12 @@ def main():
         if not healthy():
             return 1
         players = player_count()
-        if players is not None:
+        if players:
+            names = connected()
+            # Somebody may have joined between the two questions.
+            print(json.dumps({'players': max(players, len(names))}))
+            print(player_list(names))
+        elif players is not None:
             print(json.dumps({'players': players}))
         return 0
     if sys.argv[1:]:
@@ -183,7 +231,8 @@ def main():
                 except (OSError, ValueError, http.client.HTTPException):
                     print('World save failed', flush=True)
             else:
-                print('Supported console commands: save, stop', flush=True)
+                print(player_command(command)
+                      or 'Supported console commands: save, stop, kick ID, ban ID, unban ID', flush=True)
 
     threading.Thread(target=console, daemon=True).start()
     requested = False

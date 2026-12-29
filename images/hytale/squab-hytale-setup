@@ -16,6 +16,7 @@ import uuid
 TOOLS = Path('/opt/squab-hytale')
 PIN = TOOLS / 'bootstrap.json'
 MAX_ASSETS_BYTES = 8 * 1024**3
+MAX_NAMES = 4000  # Docker keeps 4096 bytes of a health check, and the count comes first.
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
 child = None
 stopping = False
@@ -294,12 +295,31 @@ def healthcheck():
     """Return the ready server's status, or None when it is not ready."""
     try:
         with urllib.request.urlopen('http://127.0.0.1:5521/ready', timeout=2) as response:
-            status = json.loads(response.read(1024))
+            status = json.loads(response.read(65536))
             if response.status == 200 and isinstance(status, dict) and status.get('ready') is True:
                 return status
     except (OSError, ValueError):
         pass
     return None
+
+
+def connected(status):
+    """IDs and names of the connected players, as far as the readiness plugin names them."""
+    entries = status.get('player_list')
+    return [(entry['id'], entry['name']) for entry in (entries if isinstance(entries, list) else [])
+            if isinstance(entry, dict) and all(isinstance(entry.get(key), str) for key in ('id', 'name'))]
+
+
+def player_list(players):
+    """Name the players in one line, as many of them as there is room for."""
+    entries, room = [], MAX_NAMES
+    for player, name in players:
+        entry = json.dumps({'id': player, 'name': name[:64]})
+        room -= len(entry) + 2
+        if room < 0:
+            break
+        entries.append(entry)
+    return '{"player_list": [' + ', '.join(entries) + ']}'
 
 
 def main():
@@ -310,6 +330,8 @@ def main():
         players = status.get('players')
         if type(players) is int and players >= 0:
             print(json.dumps({'players': players}))
+            if players:
+                print(player_list(connected(status)))
         return 0
     if sys.argv[1:]:
         fail('Configure Hytale through supported settings, not extra arguments')

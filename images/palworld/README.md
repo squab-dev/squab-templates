@@ -41,13 +41,16 @@ name, player limit, authenticated mode and management API settings. It rotates
 the internal API password at startup. Passwords are not printed or passed in
 process arguments; the launcher's copy is kept in temporary storage.
 
-Console commands: `save` and `stop`. The adapter calls the authenticated REST
-save/shutdown endpoints and waits for the actual game process to exit. Docker
+Console commands: `save`, `stop`, and `kick`, `ban` and `unban` with the ID of a
+player, for example `kick steam_76561198000000000`. The adapter calls the authenticated
+REST endpoints. For `stop` it waits for the actual game process to exit. Docker
 SIGTERM/SIGINT request the same shutdown. Wing's timeout remains responsible
 for forced termination. Backups must be made while stopped.
 
 The health check prints the number of connected players as `{"players": 0}`, or
-nothing when the count is unknown.
+nothing when the count is unknown. A second line names them with their IDs,
+`{"player_list": [{"id": "steam_76561198000000000", "name": "Ben"}]}`. Nothing else that
+Palworld knows about them, such as their address, is printed.
 
 There are no live snapshots. Palworld has no way to pause autosave, and its
 REST `save` returns before the save is known to be on disk (about 0.1 seconds

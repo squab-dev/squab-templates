@@ -187,11 +187,13 @@ class ArkAscendedTests(unittest.TestCase):
             self.rcon([struct.pack('<i', 2**30)])
 
     def test_unrecognised_player_lists_are_unknown_not_empty(self):
-        for answer, expected in [('No Players Connected', 0), ('0. Okan, 0002abc', 1),
-                                 ('0. A, B, 0002abc\n1. Ü 2, 0002def', 2), ('', None),
-                                 ('Server received, But no response!!', None), ('0. A, 0002abc\nbroken', None)]:
+        for answer, expected in [('No Players Connected', []), ('0. Okan, 0002abc', [('0002abc', 'Okan')]),
+                                 ('0. A, B, 0002abc\r\n1. Ü 2\u2028,0002def', [('0002abc', 'A, B'), ('0002def', 'Ü 2')]),
+                                 ('0. 1. A, 9, 0002abc', [('0002abc', '1. A, 9')]), ('0. , 0002abc', [('0002abc', '')]),
+                                 ('', None), ('Server received, But no response!!', None),
+                                 ('0. A, 0002abc\nbroken', None), ('0. A, not known', None)]:
             with self.subTest(answer=answer):
-                self.assertEqual(ark.player_count(answer), expected)
+                self.assertEqual(ark.connected(answer), expected)
 
     def health(self):
         output = io.StringIO()
@@ -200,9 +202,24 @@ class ArkAscendedTests(unittest.TestCase):
 
     def test_health_check_reports_players_without_depending_on_them(self):
         for answer, code, expected in [('No Players Connected', 0, '{"players": 0}\n'),
+                                       ('0. Zoë "Z", 0002abc\n1. Ben, 0002def', 0,
+                                        '{"players": 2}\n{"player_list": [{"id": "0002abc", "name": "Zo\\u00eb \\"Z\\""}, '
+                                        '{"id": "0002def", "name": "Ben"}]}\n'),
                                        ('Server received, But no response!!', 0, ''), ('', 1, '')]:
             with self.subTest(answer=answer), patch.object(ark, 'rcon', return_value=answer):
                 self.assertEqual(self.health(), (code, expected))
+
+    def test_names_fit_into_what_docker_keeps(self):
+        for name, players, shown in [('Ben', 60, 60), ('Ben', 100, 67), ('ü' * 200, 100, 9)]:
+            answer = '\n'.join(f'{number}. {name}, {number:032d}' for number in range(players))
+            with self.subTest(name=name, players=players), patch.object(ark, 'rcon', return_value=answer):
+                code, output = self.health()
+                self.assertEqual(code, 0)
+                self.assertLess(len(output.encode()), 4096)
+                count, names = map(json.loads, output.splitlines())
+                self.assertEqual(count, {'players': players})
+                self.assertEqual(names['player_list'],
+                                 [{'id': f'{number:032d}', 'name': name[:64]} for number in range(shown)])
 
     def test_health_check_tells_how_much_of_the_download_is_there(self):
         with tempfile.TemporaryDirectory() as temporary:

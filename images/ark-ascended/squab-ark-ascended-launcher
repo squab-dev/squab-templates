@@ -43,6 +43,7 @@ RCON_PORT = 27020
 MAX_SETTINGS = 1024 * 1024
 MAX_RELAY_CLIENTS = 512
 RELAY_IDLE_SECONDS = 180
+MAX_NAMES = 4000  # Docker keeps 4096 bytes of a health check, and the count comes first.
 MAPS = ('TheIsland_WP', 'TheCenter_WP', 'ScorchedEarth_WP', 'Ragnarok_WP', 'Aberration_WP',
         'Extinction_WP', 'Astraeos_WP', 'Valguero_WP', 'LostColony_WP', 'Genesis_WP',
         'Dragontopia_WP')
@@ -252,14 +253,27 @@ def rcon(command, timeout, port=RCON_PORT):
         return exchange(2, 2, command)
 
 
-def player_count(answer):
-    """Count ListPlayers entries such as "0. Name, 0002abc". None means unknown, never empty."""
+def connected(answer):
+    """IDs and names in ListPlayers entries such as "0. Name, 0002abc". None means unknown, never empty."""
     if answer == 'No Players Connected':
-        return 0
-    lines = [line.strip() for line in answer.splitlines() if line.strip()]
-    if lines and all(re.fullmatch(r'\d+\. .*, ?[0-9A-Za-z]+', line) for line in lines):
-        return len(lines)
+        return []
+    entries = [re.fullmatch(r'\d+\. (.*), ?([0-9A-Za-z]+)', line.strip())
+               for line in answer.split('\n') if line.strip()]
+    if entries and all(entries):
+        return [(entry[2], entry[1].strip()) for entry in entries]
     return None
+
+
+def player_list(players):
+    """Name the players in one line, as many of them as there is room for."""
+    entries, room = [], MAX_NAMES
+    for player, name in players:
+        entry = json.dumps({'id': player, 'name': name[:64]})
+        room -= len(entry) + 2
+        if room < 0:
+            break
+        entries.append(entry)
+    return '{"player_list": [' + ', '.join(entries) + ']}'
 
 
 # --- installation ----------------------------------------------------------------
@@ -559,9 +573,11 @@ def main():
             return 1
         # Answered by the game thread, so it succeeds only once the map is running.
         answer = rcon('ListPlayers', 12)
-        players = player_count(answer)
+        players = connected(answer)
         if players is not None:
-            print(json.dumps({'players': players}))
+            print(json.dumps({'players': len(players)}))
+        if players:
+            print(player_list(players))
         return 0 if answer else 1
     if sys.argv[1:]:
         raise Fail('Extra arguments are not supported', 64)

@@ -69,15 +69,57 @@ class PalworldTests(unittest.TestCase):
             self.assertIsNone(palworld.player_count())
 
     def test_health_check_reports_players_without_depending_on_them(self):
-        for healthy, players, code, expected in [(True, 2, 0, '{"players": 2}\n'), (True, None, 0, ''),
-                                                 (False, 2, 1, '')]:
+        ben, zoe = ('steam_1', 'Ben'), ('steam_2', 'Zoë')
+        for healthy, players, names, code, expected in [
+                (True, 0, [ben], 0, '{"players": 0}\n'), (True, None, [ben], 0, ''), (False, 2, [ben], 1, ''),
+                (True, 2, [], 0, '{"players": 2}\n{"player_list": []}\n'),
+                (True, 1, [ben, zoe], 0, '{"players": 2}\n{"player_list": [{"id": "steam_1", "name": "Ben"}, '
+                                         '{"id": "steam_2", "name": "Zo\\u00eb"}]}\n')]:
             output = io.StringIO()
             with self.subTest(healthy=healthy, players=players), \
                     patch.object(palworld, 'healthy', return_value=healthy), \
                     patch.object(palworld, 'player_count', return_value=players), \
+                    patch.object(palworld, 'connected', return_value=names), \
                     patch.object(palworld.sys, 'argv', ['palworld', '--healthcheck']), patch('sys.stdout', output):
                 self.assertEqual(palworld.main(), code)
                 self.assertEqual(output.getvalue(), expected)
+
+    def test_names_come_without_anything_else_about_a_player(self):
+        ben = {'name': ' Ben ', 'accountName': 'secret', 'playerId': 'AFAF', 'userId': 'steam_1', 'ip': '192.0.2.1'}
+        for body, expected in [({'players': [ben]}, [('steam_1', 'Ben')]), ({'players': []}, []), ({}, []), ([], []),
+                               ({'players': {'userId': 'steam_1'}}, []),
+                               ({'players': [None, 'x', {}, {'userId': 'steam_1'}, dict(ben, name=' '), dict(ben, name=5),
+                                             dict(ben, userId=''), dict(ben, userId='a b'), dict(ben, userId=5),
+                                             dict(ben, userId='x' * 65), dict(ben, userId='steam_2')]},
+                                [('steam_2', 'Ben')])]:
+            with self.subTest(body=body), patch.object(palworld, 'api', return_value=json.dumps(body)) as api:
+                self.assertEqual(palworld.connected(), expected)
+                api.assert_called_once_with('GET', 'players', timeout=1)
+        for failure in [OSError, ValueError, palworld.http.client.HTTPException]:
+            with patch.object(palworld, 'api', side_effect=failure):
+                self.assertEqual(palworld.connected(), [])
+
+    def test_names_fit_into_what_docker_keeps(self):
+        for name, count, shown in [('\U0001f984' * 80, 32, 4), ('B', 200, 83)]:
+            players = [(f'steam_{number:017d}', name) for number in range(count)]
+            line = palworld.player_list(players)
+            with self.subTest(name=name):
+                self.assertLess(len(line.encode()), 4060)
+                self.assertEqual(json.loads(line)['player_list'],
+                                 [{'id': player, 'name': name[:64]} for player, name in players[:shown]])
+
+    def test_players_are_kicked_and_banned_by_id_only(self):
+        for command, action, answer in [('kick steam_1', 'kick', 'Kicked steam_1'), ('ban steam_1', 'ban', 'Banned steam_1'),
+                                        ('unban steam_1', 'unban', 'Unbanned steam_1')]:
+            with self.subTest(command=command), patch.object(palworld, 'api') as api:
+                self.assertEqual(palworld.player_command(command), answer)
+                api.assert_called_once_with('POST', action, {'userid': 'steam_1'})
+                api.side_effect = ValueError
+                self.assertEqual(palworld.player_command(command), f'Palworld did not {action} steam_1')
+        for command in ['kick', 'kick ', 'kick a b', 'kick "a"', 'kick a\nban b', 'kick ' + 'x' * 65, 'shutdown 1', 'KICK a']:
+            with self.subTest(command=command), patch.object(palworld, 'api') as api:
+                self.assertIsNone(palworld.player_command(command))
+                api.assert_not_called()
 
     def test_bounded_launch_settings(self):
         for value in ['0', '33', '-1', '1; touch file', '9' * 5000, '\u0661']:
