@@ -1,11 +1,13 @@
 """Real empty-world boot, authenticated readiness, graceful stop and recreation."""
 import json
 import subprocess
+import threading
 import time
 import uuid
 
 name = 'squab-palworld-smoke-' + uuid.uuid4().hex[:12]
 volume = name + '-data'
+player = 'steam_76561198000000000'  # Nobody has this account.
 
 
 def docker(*args, **kwargs):
@@ -33,6 +35,28 @@ def boot():
     raise RuntimeError('Palworld never became healthy')
 
 
+def ask(command):
+    """Send a console line the way Wing does, and return the launcher's answer, which ends with the player."""
+    with subprocess.Popen(['docker', 'attach', '--sig-proxy=false', name], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as client:
+        limit = threading.Timer(30, client.kill)
+        limit.start()
+        try:
+            client.stdin.write(f'{command} {player}\n')
+            client.stdin.flush()
+            return next((line.strip() for line in client.stdout if line.strip().endswith(player)), None)
+        finally:
+            limit.cancel()
+            client.kill()
+
+
+def banned():
+    """Who is banned, from the file that the Panel reads. The game writes its own ID behind that of the player."""
+    path = '/data/SaveGames/banlist.txt'
+    lines = docker('exec', name, '/bin/sh', '-c', f'test ! -e {path} || cat {path}').split()
+    return [line.split(',')[0] for line in lines]
+
+
 def stop():
     # Exercise the exact stdin command used by Wing; Docker stop would test a different path.
     result = subprocess.run(['docker', 'attach', '--sig-proxy=false', name],
@@ -48,6 +72,14 @@ def stop():
 try:
     first = boot()
     assert docker('exec', name, 'id', '-u') == '65532'
+    health = json.loads(docker('inspect', '--format', '{{json .State.Health}}', name))['Log'][-1]['Output']
+    assert json.loads(health) == {'players': 0}, health
+    answers = {command: (ask(command), banned()) for command in ('ban', 'unban', 'kick')}
+    assert answers == {
+        'ban': (f'Banned {player}', [player]),
+        'unban': (f'Unbanned {player}', []),
+        'kick': (f'Palworld did not kick {player}', []),  # Nobody is there.
+    }, answers
     stop()
     assert boot() == first, 'world identity changed after container recreation'
     stop()

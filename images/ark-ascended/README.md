@@ -70,7 +70,9 @@ admin command, for example `ListPlayers`, `ServerChat Hello` or `KickPlayer <id>
 
 The health check asks the game for its player list over local RCON, so the server is
 ready only when the map is running. It prints the number of players as
-`{"players": 0}`, or nothing when ARK's answer is not recognised. While Steam's files
+`{"players": 0}`, or nothing when ARK's answer is not recognised. A second line names
+them with their EOS IDs, `{"player_list": [{"id": "0002…", "name": "Ben"}]}`. Docker keeps
+4096 bytes, so not everybody is named when more than about 60 play. While Steam's files
 are fetched it fails and prints how much is on the disk, for example
 `{"download": {"bytes": 5476083302, "total_bytes": 14948421632}}`. DepotDownloader
 creates all files at their full size first, so the total is known from the beginning.

@@ -101,7 +101,9 @@ and writes its own archive, which does not fit Wing's copy-then-resume model.
 Adding `live_snapshot` needs an owner-authorized world to prove a restore.
 
 The health check prints the number of connected players as `{"players": 0}`, or
-nothing when the count is unknown.
+nothing when the count is unknown. A second line names them with their UUIDs,
+`{"player_list": [{"id": "1ecb8b17-0049-4274-b3f9-2d1f977e3486", "name": "Ben"}]}`. Docker
+keeps 4096 bytes, so not everybody is named when more than about 50 play.
 
 ## Updates on restart
 

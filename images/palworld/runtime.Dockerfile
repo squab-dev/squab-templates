@@ -9,4 +9,4 @@ RUN rm -rf /opt/palworld/Pal/Saved && ln -s /data /opt/palworld/Pal/Saved && \
     ln -sf /opt/palworld/linux64/steamclient.so /opt/palworld/Pal/Binaries/Linux/steamclient.so && \
     chmod 0555 /opt/palworld/Pal/Binaries/Linux/PalServer-Linux-Shipping
 USER 65532:65532
-HEALTHCHECK --interval=5s --timeout=4s --start-period=300s --retries=3 CMD ["/usr/local/bin/squab-palworld-launcher", "--healthcheck"]
+HEALTHCHECK --interval=5s --timeout=6s --start-period=300s --retries=3 CMD ["/usr/local/bin/squab-palworld-launcher", "--healthcheck"]
