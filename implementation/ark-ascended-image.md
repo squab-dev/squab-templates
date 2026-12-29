@@ -51,3 +51,13 @@ Ragnarok server that had run for several days were listed: of 16.5 GB, `Saved` h
 The names of the lists are the ones the server program contains. That server had none
 of them yet, which is allowed. A real ARK server has not been started from a restored
 backup yet.
+
+Download progress, 2026-12-29 (specification 0.3.43): while DepotDownloader runs, the
+health check tells how much of the game is on the disk. Tried with the pinned
+DepotDownloader 3.4.0 and Steam on a machine without Docker, limited to a part of the
+game: the health checks counted 172, 365 and 559 MB of 572,468,832 bytes, which is
+exactly the size of that part. `stop` during the download ended the launcher after 0.6
+seconds, and the next start went on at 197 MB. According to Steam's file list the
+whole server has 221 files with 14,746,704,597 bytes. Of 13 deliberate mistakes in this
+code each was noticed by a test. Not verified: a complete download with these numbers,
+and the image itself.

@@ -193,14 +193,57 @@ class ArkAscendedTests(unittest.TestCase):
             with self.subTest(answer=answer):
                 self.assertEqual(ark.player_count(answer), expected)
 
+    def health(self):
+        output = io.StringIO()
+        with patch.object(ark.sys, 'argv', ['ark', '--healthcheck']), patch('sys.stdout', output):
+            return ark.main(), output.getvalue()
+
     def test_health_check_reports_players_without_depending_on_them(self):
         for answer, code, expected in [('No Players Connected', 0, '{"players": 0}\n'),
                                        ('Server received, But no response!!', 0, ''), ('', 1, '')]:
-            output = io.StringIO()
-            with self.subTest(answer=answer), patch.object(ark, 'rcon', return_value=answer), \
-                    patch.object(ark.sys, 'argv', ['ark', '--healthcheck']), patch('sys.stdout', output):
-                self.assertEqual(ark.main(), code)
-                self.assertEqual(output.getvalue(), expected)
+            with self.subTest(answer=answer), patch.object(ark, 'rcon', return_value=answer):
+                self.assertEqual(self.health(), (code, expected))
+
+    def test_health_check_tells_how_much_of_the_download_is_there(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            server, busy = Path(temporary, 'server'), Path(temporary, 'downloading')
+            mib = 1024 * 1024
+
+            def write(name, size, written=0):
+                path = server / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                with path.open('wb') as stream:
+                    stream.write(os.urandom(written))
+                    stream.truncate(size)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+
+            for item in [patch.object(ark, 'SERVER', server), patch.object(ark, 'DOWNLOADING', busy),
+                         patch.object(ark, 'SAVED', server / 'ShooterGame/Saved'),
+                         patch.object(ark, 'rcon', return_value='No Players Connected')]:
+                item.start()
+                self.addCleanup(item.stop)
+            busy.touch()
+            self.assertEqual(self.health(), (1, ''))
+            write('ShooterGame/Content/large.ucas', 8 * mib, 2 * mib)
+            write('ShooterGame/Content/done.pak', mib, mib)
+            for number in range(40):  # Each takes a whole block.
+                write(f'Engine/{number}', 1, 1)
+            # Neither the owner's files nor the old version of a file belong to the download.
+            write('ShooterGame/Saved/SavedArks/world.ark', mib)
+            write('.DepotDownloader/staging/large.ucas', mib)
+            (server / 'folder').symlink_to(server / '.DepotDownloader', target_is_directory=True)
+            (server / 'file').symlink_to('done.pak')
+            code, output = self.health()
+            self.assertEqual(code, 1)
+            progress = json.loads(output)['download']
+            self.assertEqual(progress['total_bytes'], 9 * mib + 40)
+            self.assertAlmostEqual(progress['bytes'], 3 * mib, delta=64 * 1024)
+            self.assertEqual(output.count('\n'), 1)
+            write('ShooterGame/Content/large.ucas', 8 * mib, 8 * mib)
+            self.assertEqual(self.health(), (1, ''))
+            busy.unlink()
+            self.assertEqual(self.health(), (0, '{"players": 0}\n'))
 
     def fake_download(self, temporary, script, installed):
         root = Path(temporary)
@@ -216,7 +259,8 @@ class ArkAscendedTests(unittest.TestCase):
         tool.chmod(0o755)
         patches = [patch.object(ark, 'STATE', state), patch.object(ark, 'SERVER', server),
                    patch.object(ark, 'EXECUTABLE', executable), patch.object(ark, 'DOWNLOADER', str(tool)),
-                   patch.object(ark, 'RUNTIME', root / 'runtime'), patch.object(ark, 'log')]
+                   patch.object(ark, 'RUNTIME', root / 'runtime'), patch.object(ark, 'log'),
+                   patch.object(ark, 'DOWNLOADING', root / 'downloading')]
         for item in patches:
             item.start()
             self.addCleanup(item.stop)
@@ -229,6 +273,17 @@ class ArkAscendedTests(unittest.TestCase):
             self.assertTrue(marker.exists())
             self.assertIn('-app 2430930 -os windows', arguments.read_text())
             self.assertIn('-validate', arguments.read_text())
+
+    def test_only_the_download_of_the_game_itself_is_told(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            busy = Path(temporary, 'downloading')
+            # Steam's shared files come first. Their size would be taken for the whole.
+            self.fake_download(temporary, f'''
+                echo Downloading depot 1004; sleep 0.2; test -e {busy} && exit 1
+                echo Downloading depot 2430931
+                for i in $(seq 500); do test -e {busy} && touch {{exe}} && exit; sleep 0.01; done''', False)
+            self.assertTrue(ark.install(True, threading.Event(), lambda child: None))
+            self.assertFalse(busy.exists())
 
     def test_unreachable_steam_starts_the_installed_version(self):
         with tempfile.TemporaryDirectory() as temporary:
