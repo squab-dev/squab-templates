@@ -121,6 +121,19 @@ class PalworldTests(unittest.TestCase):
                 self.assertIsNone(palworld.player_command(command))
                 api.assert_not_called()
 
+    def test_a_message_goes_to_everybody_who_plays(self):
+        for command in ['announce The server restarts in 10 minutes.', 'announce   The server restarts in 10 minutes. ']:
+            with self.subTest(command=command), patch.object(palworld, 'api') as api:
+                self.assertEqual(palworld.announcement(command), 'Announced: The server restarts in 10 minutes.')
+                api.assert_called_once_with('POST', 'announce', {'message': 'The server restarts in 10 minutes.'})
+        for failure in [OSError, ValueError, palworld.http.client.HTTPException]:
+            with patch.object(palworld, 'api', side_effect=failure):
+                self.assertEqual(palworld.announcement('announce Hello'), 'Palworld did not show the message')
+        for command in ['announce', 'announce ', 'Announce Hello', 'announcement Hello', 'say announce Hello', 'save']:
+            with self.subTest(command=command), patch.object(palworld, 'api') as api:
+                self.assertIsNone(palworld.announcement(command))
+                api.assert_not_called()
+
     def test_bounded_launch_settings(self):
         for value in ['0', '33', '-1', '1; touch file', '9' * 5000, '\u0661']:
             with self.subTest(value=value), patch.dict(os.environ, PALWORLD_PLAYERS=value), self.assertRaises(ValueError):

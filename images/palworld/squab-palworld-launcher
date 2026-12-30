@@ -168,6 +168,19 @@ def player_command(command):
     return {'kick': 'Kicked', 'ban': 'Banned', 'unban': 'Unbanned'}[action] + ' ' + player
 
 
+def announcement(command):
+    """Show a message to everybody who plays. Returns what to say, or None for any other command."""
+    action, _, message = command.partition(' ')
+    message = message.strip()
+    if action != 'announce' or not message:
+        return None
+    try:
+        api('POST', 'announce', {'message': message})
+    except (OSError, ValueError, http.client.HTTPException):
+        return 'Palworld did not show the message'
+    return 'Announced: ' + message
+
+
 def integer(name, default, lower, upper):
     value = os.environ.get(name, str(default))
     if not value.isascii() or not value.isdecimal() or not lower <= int(value) <= upper:
@@ -231,8 +244,8 @@ def main():
                 except (OSError, ValueError, http.client.HTTPException):
                     print('World save failed', flush=True)
             else:
-                print(player_command(command)
-                      or 'Supported console commands: save, stop, kick ID, ban ID, unban ID', flush=True)
+                print(player_command(command) or announcement(command)
+                      or 'Supported console commands: save, stop, announce TEXT, kick ID, ban ID, unban ID', flush=True)
 
     threading.Thread(target=console, daemon=True).start()
     requested = False
