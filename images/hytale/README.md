@@ -7,8 +7,9 @@ provider account or account token is required in CI, the image or the catalog.
 
 ## First start in Squab
 
-1. Create a Hytale server and open its Console while it starts.
-2. Open the official Hytale device URL shown there and sign in to your own account.
+1. Create a Hytale server and wait until its page asks for the sign-in. The address
+   and the code also stand in its Console.
+2. Press **Sign in to Hytale** and sign in to your own account.
 3. Wait for the game files to download and the world to start. The server becomes
    ready only after its world and authenticated session are available.
 
@@ -19,16 +20,17 @@ records hashes for the installed JAR/assets pair, and checks them on later boots
 Automatic game updates are disabled during normal operation.
 
 The device code is valid for about 10 minutes (the console shows the exact
-expiry). The JVM logs `Failed to get Hardware UUID` inside containers; the
-encrypted credential store then uses the `auth.key` it keeps in `/data/game`,
-so sign-in still survives container recreation.
+expiry). When it has expired, the launcher asks for a new one.
+
+The JVM logs `Failed to get Hardware UUID` inside containers; the encrypted
+credential store then uses the `auth.key` it keeps in `/data/game`, so sign-in
+still survives container recreation.
 
 Setup, game files, worlds and Hytale's encrypted credential store stay in this
 server's persistent `/data/game`. Credentials never become image layers or
 catalog metadata. Treat server files and backups as private: they include that
-server's authorization. Browser/device codes expire; restart to obtain a new
-prompt. Squab's startup deadline is 15 minutes, including authentication and
-download time. Cached valid files are reused after a restart.
+server's authorization. Squab's startup deadline is 15 minutes, including
+authentication and download time. Cached valid files are reused after a restart.
 
 If the account has multiple game profiles, stop the server and create
 `game/profile.json` through Files with `{"uuid":"your-profile-uuid"}` before

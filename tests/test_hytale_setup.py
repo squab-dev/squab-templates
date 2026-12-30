@@ -216,6 +216,21 @@ class HytaleSetupTests(unittest.TestCase):
         self.assertEqual(child.stdin.getvalue(), 'update setup\n')
         self.assertEqual(spawn.call_args.kwargs['env']['HYTALE_DISABLE_UPDATES'], 'false')
 
+    def test_an_expired_link_is_replaced_and_no_other_failure_is_repeated(self):
+        expired = '[2026/12/30 08:32:19   WARN]            [ServerAuthManager] OAuth device flow failed: Device authorization expired\n'
+        failed = 'Device authentication failed. Check server logs.\n'
+        denied = expired.replace('Device authorization expired', 'access_denied')
+        for output, asked in [(expired + failed, 1), (expired + failed + 'Enter code: b\n' + expired + failed, 2),
+                              (expired, 0), (failed, 0), (denied + failed, 0), (expired + failed + denied + failed, 1)]:
+            for bootstrap in [True, False]:
+                child = unittest.mock.Mock(stdin=io.StringIO(), stdout=io.StringIO(output))
+                child.poll.return_value = None
+                child.wait.return_value = 0
+                with self.subTest(output=output, bootstrap=bootstrap), contextlib.redirect_stdout(io.StringIO()), \
+                        patch.object(setup.subprocess, 'Popen', return_value=child):
+                    self.assertEqual(setup.run_java([], self.root, bootstrap=bootstrap), 0)
+                    self.assertEqual(child.stdin.getvalue(), 'auth login device\n' * asked)
+
     def test_stop_during_download_or_integrity_check_prevents_next_java_launch(self):
         setup.terminate(None, None)
         with patch.object(setup.subprocess, 'Popen') as spawn:
