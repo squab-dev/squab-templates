@@ -1,6 +1,6 @@
 {
-  "version": "v0.2.15",
-  "source": "a7e0b80d775fd2e7cfea0e3f1def7a99d6388f4a",
+  "version": "v0.2.16",
+  "source": "ff54822c236ec0dbe5941b694dc79c4bf8dc71ae",
   "release_tools": "cf1e592ada814854346e67571d7b2566830583d0a7fbc7d410a1f95ef138520c",
   "images": {
     "ark-ascended": {
@@ -25,11 +25,11 @@
       "manifest": "releases/hytale/0.2.15.json"
     },
     "palworld": {
-      "build": "0fe4bd586a76cd861dffa7267e92329bbd577aee3c579ca51760d5b6bd4904a2",
+      "build": "313c2a76a99b22896a1e8bafcec5d29955818e5ffa7a496a431fb5f1bc793be5",
       "template": "bae9a43638b884b9913fa909565331a31288d0857d251bc98658797f859964c5",
-      "image": "ghcr.io/squab-dev/squab-templates/palworld:0.2.15",
-      "verified_image": "ghcr.io/squab-dev/squab-templates/palworld@sha256:8ee3a0e67bbdf217e642d501b73dd6e38bc20b561c6d0e8ed0331e9513bd25e3",
-      "manifest": "releases/palworld/0.2.15.json"
+      "image": "ghcr.io/squab-dev/squab-templates/palworld:0.2.16",
+      "verified_image": "ghcr.io/squab-dev/squab-templates/palworld@sha256:3fd11e1df7de25b668e979353a718e851565e2702d4a744ebb54c74584e0e9c9",
+      "manifest": "releases/palworld/0.2.16.json"
     },
     "paper": {
       "build": "c9e800ccf9b5b6b71360993fd488ff8a5f4a9de409d3180bde07c8225de449ad",
