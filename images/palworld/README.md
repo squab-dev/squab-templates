@@ -34,12 +34,21 @@ CPU cores. The shared image also consumes space in Docker's node-wide image
 store, outside the server's save quota. Larger worlds may need more than 32 GiB
 RAM. Only gameplay is exposed; do not publish management port 8212 or RCON.
 
-The initial server name and player limit are creation-only fields. Other game
-settings can be edited in `/data/Config/LinuxServer/PalWorldSettings.ini` while
-stopped. The launcher preserves gameplay options and always manages the server
-name, player limit, authenticated mode and management API settings. It rotates
-the internal API password at startup. Passwords are not printed or passed in
-process arguments; the launcher's copy is kept in temporary storage.
+The server name, the player limit and an optional join password are settings,
+which take effect with the next start. Other game settings can be edited in
+`/data/Config/LinuxServer/PalWorldSettings.ini` while stopped; the Panel sets the
+most important ones there. The launcher preserves gameplay options and always
+manages the server name, player limit, authenticated mode and management API
+settings. It rotates the internal API password at startup. Passwords are not
+printed or passed in process arguments; the launcher's copy is kept in temporary
+storage.
+
+The join password (`PALWORLD_SERVER_PASSWORD`, up to 64 letters, digits or symbols
+without spaces, `?`, `"`, `;` or `\`) is read only from its Squab secret file.
+Palworld takes it only from its settings file, so the launcher writes it there for
+the run and removes it on stop. After a forced stop it stays until the next start.
+A `ServerPassword` that the owner wrote into the file stays as long as the setting
+is empty.
 
 Console commands: `save`, `stop`, `announce` with a text that everybody who plays
 sees, and `kick`, `ban` and `unban` with the ID of a player, for example

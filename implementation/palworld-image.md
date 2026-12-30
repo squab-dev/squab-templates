@@ -29,3 +29,20 @@ Hytale's existing Java runtime is unchanged. Its catalog entry is pending an
 authorized matching server JAR/assets pair, authentication setup and game-aware
 readiness validation. Shared health capability support alone does not provide
 those missing game files or authenticate a server.
+
+## Settings, rules and a join password (2026-12-30)
+
+- **Name and player limit** are no longer fixed when a server is created, and a join password
+  is new. Squab updates the image of a server only while the settings of its template stay the
+  same, so servers from before keep their image.
+- **The join password** comes as a secret file. Palworld takes it only from its settings file.
+  The launcher writes it there for the run and removes it afterwards, also when the game has
+  written the file anew. A comment marks one that a forced stop has left, and the next start
+  drops it.
+- **Rules**: the Panel writes ten settings of the game into the same line, and the launcher
+  leaves them alone.
+
+108 unit tests pass. In the checks of the pull request the real game then started with all
+ten rules and a password, and `GET /v1/api/settings` returned the rules. After a stop the file had
+the rules and not the password, and the world was the same after the next start. Not verified: a
+player who types the password.
