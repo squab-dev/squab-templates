@@ -16,6 +16,10 @@ import time
 RUNTIME = Path('/opt/palworld')
 DATA = Path('/data')
 AUTH = Path('/tmp/palworld-rest-password')
+SECRETS = '/run/squab/secrets/'
+SETTINGS = 'Config/LinuxServer/PalWorldSettings.ini'
+# A comment above the settings. Without it the password was written by hand, and stays.
+OURS = '; Squab sets ServerPassword while the server runs.'
 API_PORT = 8212
 MAX_SETTINGS = 65536
 MAX_NAMES = 4000  # Docker keeps 4096 bytes of a health check, and the count comes first.
@@ -68,26 +72,49 @@ def atomic_private(path, value):
         temporary.unlink(missing_ok=True)
 
 
-def configure(data, password, server_name, players):
-    directory = data / 'Config/LinuxServer'
-    directory.mkdir(parents=True, exist_ok=True)
-    path = directory / 'PalWorldSettings.ini'
-    settings = {}
-    if path.exists() or path.is_symlink():
-        if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_SETTINGS:
-            raise ValueError('Invalid settings file')
-        text = path.read_text()
-        tuples = re.findall(r'^\s*OptionSettings\s*=\s*\((.*)\)\s*$', text, re.MULTILINE)
-        if len(tuples) != 1:
-            raise ValueError('Expected one OptionSettings tuple')
-        settings = settings_fields(tuples[0])
+def read_settings(path):
+    """The settings in the file, without a join password that Squab has left there."""
+    if not path.exists() and not path.is_symlink():
+        return {}
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_SETTINGS:
+        raise ValueError('Invalid settings file')
+    text = path.read_text()
+    tuples = re.findall(r'^\s*OptionSettings\s*=\s*\((.*)\)\s*$', text, re.MULTILINE)
+    if len(tuples) != 1:
+        raise ValueError('Expected one OptionSettings tuple')
+    settings = settings_fields(tuples[0])
+    if OURS in text.splitlines():
+        settings.pop('ServerPassword', None)
+    return settings
+
+
+def write_settings(path, settings, above=''):
+    atomic_private(path, above + '[/Script/Pal.PalGameWorldSettings]\nOptionSettings=('
+                   + ','.join(key + '=' + value for key, value in settings.items()) + ')\n')
+
+
+def configure(data, password, server_name, players, join=None):
+    path = data / SETTINGS
+    path.parent.mkdir(parents=True, exist_ok=True)
+    settings = read_settings(path)
     # Retain gameplay settings, but always own authentication and management ports.
     settings.update(ServerName=json.dumps(server_name, ensure_ascii=False),
                     ServerPlayerMaxNum=str(players), AdminPassword=json.dumps(password),
                     RESTAPIEnabled='True', RESTAPIPort=str(API_PORT),
                     RCONEnabled='False', bUseAuth='True')
-    atomic_private(path, '[/Script/Pal.PalGameWorldSettings]\nOptionSettings=('
-                   + ','.join(key + '=' + value for key, value in settings.items()) + ')\n')
+    if join:
+        settings['ServerPassword'] = json.dumps(join)
+    write_settings(path, settings, OURS + '\n' if join else '')
+
+
+def scrub(data, join):
+    """Take the join password out again, so stopped backups and downloads do not contain it."""
+    if join:
+        path = data / SETTINGS
+        settings = read_settings(path)
+        # The game may have written the file anew, without the comment.
+        settings.pop('ServerPassword', None)
+        write_settings(path, settings)
 
 
 def api(method, endpoint, payload=None, timeout=2):
@@ -188,6 +215,21 @@ def integer(name, default, lower, upper):
     return int(value)
 
 
+def secret(name):
+    """Read an optional Squab secret file; the value itself is never an environment variable."""
+    path = os.environ.get(name + '_FILE')
+    if name in os.environ or path and path != SECRETS + name:
+        raise ValueError(name + ' must be delivered as a Squab secret file')
+    if not path:
+        return None
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC), 'rb') as stream:
+        value = stream.read(65)
+    # The same letters as for ARK. The settings file treats quotes and backslashes specially.
+    if not re.fullmatch(rb'[\x21-\x7e]{1,64}', value) or set(value) & set(b'?"\\;'):
+        raise ValueError('Invalid ' + name)
+    return value.decode('ascii')
+
+
 def main():
     os.umask(0o077)
     if sys.argv[1:] == ['--healthcheck']:
@@ -212,7 +254,8 @@ def main():
     if not 1 <= len(server_name) <= 120 or any(ord(c) < 32 for c in server_name):
         raise ValueError('Invalid server name')
     password = secrets.token_hex(32)
-    configure(DATA, password, server_name, players)
+    join = secret('PALWORLD_SERVER_PASSWORD')
+    configure(DATA, password, server_name, players, join)
     atomic_private(AUTH, password)
     steam = Path('/tmp/palworld/.steam/sdk64')
     steam.mkdir(parents=True, exist_ok=True)
@@ -259,6 +302,11 @@ def main():
                 # Keep retrying while starting; Wing/Compose owns the force-stop deadline.
                 pass
         time.sleep(0.25)
+    try:
+        scrub(DATA, join)
+    except (OSError, ValueError):
+        # How the game ended counts, not this.
+        print('The join password may still be in PalWorldSettings.ini', file=sys.stderr)
     return child.returncode
 
 

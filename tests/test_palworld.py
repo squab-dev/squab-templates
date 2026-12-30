@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -36,6 +37,74 @@ class PalworldTests(unittest.TestCase):
             palworld.configure(root, 'a' * 64, 'My world', 12)
             self.assertNotIn('f' * 64, config.read_text())
             self.assertIn('ExpRate=2.5', config.read_text())
+
+    def settings(self, line=None):
+        """A data directory with this line of settings, and what its file says."""
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        path = root / palworld.SETTINGS
+        if line is not None:
+            path.parent.mkdir(parents=True)
+            path.write_text(f'[/Script/Pal.PalGameWorldSettings]\r\nOptionSettings=({line})\r\n')
+
+        def value(key):
+            line, = re.findall(r'^OptionSettings=\((.*)\)$', path.read_text(), re.MULTILINE)
+            return palworld.settings_fields(line).get(key)
+        return root, path, value
+
+    def test_the_join_password_is_in_the_file_only_while_the_server_runs(self):
+        root, path, value = self.settings('ExpRate=3.0,DeathPenalty=None')
+        palworld.configure(root, 'f' * 64, 'Pals', 8, 'open#sesame')
+        self.assertEqual(value('ServerPassword'), '"open#sesame"')
+        self.assertEqual(oct(path.stat().st_mode & 0o777), '0o600')
+        for text in [path.read_text(), path.read_text().replace(palworld.OURS + '\n', '')]:
+            with self.subTest(text=text):
+                path.write_text(text)
+                palworld.scrub(root, 'open#sesame')
+                self.assertNotIn('open#sesame', path.read_text())
+                self.assertNotIn(palworld.OURS, path.read_text())
+                self.assertIsNone(value('ServerPassword'))
+                self.assertEqual((value('ExpRate'), value('DeathPenalty')), ('3.0', 'None'))
+
+    def test_a_password_that_a_forced_stop_has_left_there_is_not_used_again(self):
+        for join, expected in [(None, None), ('new', '"new"')]:
+            with self.subTest(join=join):
+                root, _, value = self.settings()
+                palworld.configure(root, 'f' * 64, 'Pals', 8, 'old')
+                palworld.configure(root, 'f' * 64, 'Pals', 8, join)
+                self.assertEqual(value('ServerPassword'), expected)
+
+    def test_a_password_written_by_hand_stays_until_the_setting_has_one(self):
+        root, _, value = self.settings('ServerPassword="by hand"')
+        palworld.configure(root, 'f' * 64, 'Pals', 8)
+        palworld.scrub(root, None)
+        self.assertEqual(value('ServerPassword'), '"by hand"')
+        palworld.configure(root, 'f' * 64, 'Pals', 8, 'setting')
+        self.assertEqual(value('ServerPassword'), '"setting"')
+
+    def test_the_join_password_comes_only_from_its_file(self):
+        name = 'PALWORLD_SERVER_PASSWORD'
+        with tempfile.TemporaryDirectory() as temporary, patch.object(palworld, 'SECRETS', temporary + '/'):
+            path = Path(temporary) / name
+            with patch.dict(os.environ, {}, clear=True):
+                self.assertIsNone(palworld.secret(name))
+            with patch.dict(os.environ, {name + '_FILE': str(path)}, clear=True):
+                path.write_text('Good-pass_1!')
+                self.assertEqual(palworld.secret(name), 'Good-pass_1!')
+                for value in ['', 'has space', 'question?mark', 'quo"te', 'semi;colon', 'back\\slash', 'x' * 65, 'ü', 'x\n']:
+                    path.write_text(value)
+                    with self.subTest(value=value), self.assertRaises(ValueError):
+                        palworld.secret(name)
+                path.unlink()
+                path.symlink_to('/etc/hostname')
+                with self.assertRaises(OSError):
+                    palworld.secret(name)
+                path.unlink()
+            path.write_text('Good-pass_1!')
+            for environ in [{name: 'x'}, {name: 'x', name + '_FILE': str(path)}, {name + '_FILE': '/etc/hostname'}]:
+                with self.subTest(environ=environ), patch.dict(os.environ, environ, clear=True), self.assertRaises(ValueError):
+                    palworld.secret(name)
 
     def test_malformed_or_symlinked_settings_are_not_overwritten(self):
         for text in ['ServerName="unterminated', 'bad-field=1', 'Something=(a=1', 'Something=1)']:
