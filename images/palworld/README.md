@@ -41,8 +41,9 @@ name, player limit, authenticated mode and management API settings. It rotates
 the internal API password at startup. Passwords are not printed or passed in
 process arguments; the launcher's copy is kept in temporary storage.
 
-Console commands: `save`, `stop`, and `kick`, `ban` and `unban` with the ID of a
-player, for example `kick steam_76561198000000000`. The adapter calls the authenticated
+Console commands: `save`, `stop`, `announce` with a text that everybody who plays
+sees, and `kick`, `ban` and `unban` with the ID of a player, for example
+`kick steam_76561198000000000`. The adapter calls the authenticated
 REST endpoints. For `stop` it waits for the actual game process to exit. Docker
 SIGTERM/SIGINT request the same shutdown. Wing's timeout remains responsible
 for forced termination. Backups must be made while stopped.

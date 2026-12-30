@@ -36,7 +36,7 @@ def boot():
 
 
 def ask(command):
-    """Send a console line the way Wing does, and return the launcher's answer, which ends with the player."""
+    """Send a console line the way Wing does, and return the launcher's answer, which ends like the line."""
     with subprocess.Popen(['docker', 'attach', '--sig-proxy=false', name], stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as client:
         limit = threading.Timer(30, client.kill)
@@ -74,11 +74,12 @@ try:
     assert docker('exec', name, 'id', '-u') == '65532'
     health = json.loads(docker('inspect', '--format', '{{json .State.Health}}', name))['Log'][-1]['Output']
     assert json.loads(health) == {'players': 0}, health
-    answers = {command: (ask(command), banned()) for command in ('ban', 'unban', 'kick')}
+    answers = {command: (ask(command), banned()) for command in ('ban', 'unban', 'kick', 'announce')}
     assert answers == {
         'ban': (f'Banned {player}', [player]),
         'unban': (f'Unbanned {player}', []),
         'kick': (f'Palworld did not kick {player}', []),  # Nobody is there.
+        'announce': (f'Announced: {player}', []),
     }, answers
     stop()
     assert boot() == first, 'world identity changed after container recreation'
