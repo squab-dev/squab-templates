@@ -37,6 +37,16 @@ Completed local acceptance:
 
 A real player connection through the deployed UDP gateway remains unverified.
 The local smoke validates game/API readiness and persistence, not a client join.
-First-start authentication and download must fit the 900-second Wing deadline;
-users restart to obtain a fresh expired device prompt. No automatic game upgrade
-or template migration is implemented.
+First-start authentication and download must fit the 900-second Wing deadline.
+No automatic game upgrade or template migration is implemented.
+
+## A new code when the old one has expired (2026-12-30)
+
+A code is valid for ten minutes, and a start may take fifteen. Whoever came later found a
+dead link and had to restart the server. Now the launcher sends `auth login device` once
+more when Hytale says that the code has expired. The Panel shows the newest link as a
+button.
+
+Tried with the real game 0.6.8, image 0.2.15 and this script, without an account: Hytale
+gave the code up after 606 seconds, and the next one was there in the same second. A stop
+after that ended the server in order. A sign-in with a second code remains unverified.

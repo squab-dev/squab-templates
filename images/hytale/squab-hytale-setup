@@ -128,7 +128,7 @@ def run_java(arguments, cwd, bootstrap=False):
                              stderr=subprocess.STDOUT, text=True, bufsize=1)
     if stopping:
         command('stop')
-    install_requested = False
+    install_requested = expired = False
     assert child.stdout is not None
     for line in iter(lambda: child.stdout.readline(65536), ''):
         print(line, end='', flush=True)
@@ -140,6 +140,11 @@ def run_java(arguments, cwd, bootstrap=False):
             install_requested = True
             print('[Squab] Signed in. Downloading this server’s game files.', flush=True)
             command('update setup')
+        # A link is valid for ten minutes. Whoever comes later finds a new one.
+        expired |= plain.endswith('Device authorization expired')
+        if expired and plain.startswith('Device authentication failed'):
+            expired = False
+            command('auth login device')
         if not bootstrap and plain == '[Squab] UPDATE_READY' and not stopping:
             staged = cwd.parent / 'updater' / 'staging'
             record_install(staged, staged / 'squab-install.json', json.loads(PIN.read_text()))
