@@ -1,6 +1,6 @@
 {
-  "version": "v0.2.16",
-  "source": "ff54822c236ec0dbe5941b694dc79c4bf8dc71ae",
+  "version": "v0.2.17",
+  "source": "51072fc869ca06b6010e7a2d60927cdcf79b873a",
   "release_tools": "cf1e592ada814854346e67571d7b2566830583d0a7fbc7d410a1f95ef138520c",
   "images": {
     "ark-ascended": {
@@ -18,18 +18,18 @@
       "manifest": "releases/curseforge/0.2.10.json"
     },
     "hytale": {
-      "build": "988cf170432da7d8cb885a92e1ba72a539873ee342d41649c7d1d052cc3818b5",
+      "build": "9ecd60c7a164f23730b3d3800661e4eeff9fe56353714e4c98dce47dd0dd5bab",
       "template": "b120700375bab23c98664d74f1168b4f1fce9cde02abc0b26afdcb518bad632b",
-      "image": "ghcr.io/squab-dev/squab-templates/hytale:0.2.15",
-      "verified_image": "ghcr.io/squab-dev/squab-templates/hytale@sha256:dda8a8da2425c80fa5089a1e6b1fd9caf92708e05aa7242b09fe12ba8b6a9c34",
-      "manifest": "releases/hytale/0.2.15.json"
+      "image": "ghcr.io/squab-dev/squab-templates/hytale:0.2.17",
+      "verified_image": "ghcr.io/squab-dev/squab-templates/hytale@sha256:1f6b94627c957f582f1f0076f43b2fbe745d00bf6264e9fad693a44f454bf30d",
+      "manifest": "releases/hytale/0.2.17.json"
     },
     "palworld": {
-      "build": "313c2a76a99b22896a1e8bafcec5d29955818e5ffa7a496a431fb5f1bc793be5",
-      "template": "bae9a43638b884b9913fa909565331a31288d0857d251bc98658797f859964c5",
-      "image": "ghcr.io/squab-dev/squab-templates/palworld:0.2.16",
-      "verified_image": "ghcr.io/squab-dev/squab-templates/palworld@sha256:3fd11e1df7de25b668e979353a718e851565e2702d4a744ebb54c74584e0e9c9",
-      "manifest": "releases/palworld/0.2.16.json"
+      "build": "53a3fa12b7bd8242a905b2b47a597f1776767456f0035c14429b002571c18dbd",
+      "template": "34ac321726917e874c08bc251881e0b592d4ecd1c954a5367df9a53dc8a75622",
+      "image": "ghcr.io/squab-dev/squab-templates/palworld:0.2.17",
+      "verified_image": "ghcr.io/squab-dev/squab-templates/palworld@sha256:29914392317410a8bbe1ce2dffb7bb3bc81e9a738c8a14885cca54f0dd88928c",
+      "manifest": "releases/palworld/0.2.17.json"
     },
     "paper": {
       "build": "c9e800ccf9b5b6b71360993fd488ff8a5f4a9de409d3180bde07c8225de449ad",
