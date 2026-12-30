@@ -55,11 +55,14 @@ Squab gives every server a public address such as `play.example.com:27001`. Play
 on PC can connect directly from ARK's console with `open play.example.com:27001`.
 
 ARK's own server list sends players to the port the game itself uses, which is 7777
-inside the container and therefore wrong from outside. Copy the port of the public
-address into `ARK_PUBLIC_PORT` and restart. ARK then uses that port number, and the
-launcher relays traffic between it and the container's port 7777. This also requires
-that the node reaches the Internet from the same public IP that players connect to.
-Change the field again when the server's public port changes.
+inside the container and therefore wrong from outside. With `ARK_PUBLIC_PORT` ARK uses
+the public port number, and the launcher relays traffic between it and the container's
+port 7777. This also requires that the node reaches the Internet from the same public
+IP that players connect to.
+
+Squab writes the port of its own address there with every start. On a machine of your
+own a router can be in between: copy the port that works from outside into the field
+and restart, and change it again when that port changes.
 
 Only the UDP game port is published. RCON (TCP 27020) stays inside the container.
 
