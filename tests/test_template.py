@@ -60,6 +60,23 @@ class TemplateTests(unittest.TestCase):
             result = subprocess.run(launcher, env={'PATH': os.environ['PATH'], **extra}, capture_output=True)
             self.assertEqual(result.returncode, 64, result.stderr)
 
+    def test_launcher_keeps_what_was_written_by_hand(self):
+        launcher = Path('images/paper/squab-paper-launcher').read_text()
+        part = launcher[launcher.index('properties=/data/'):launcher.index("printf 'eula=")]
+        for by_hand, kept in [
+                ('motd=Hello\nonline-mode=true\n', 'motd=Hello\n'),
+                ('  online-mode : false\nonline-mode-of-mine=1\n#online-mode=false\n', 'online-mode-of-mine=1\n#online-mode=false\n'),
+                # Without a line end, and with a last line that would go on.
+                ('view-distance=12', 'view-distance=12'),
+                ('resource-pack=a\\', 'resource-pack=a\\'),
+                ('resource-pack=a\\\n', 'resource-pack=a\\\n')]:
+            with tempfile.TemporaryDirectory() as data:
+                properties = Path(data) / 'server.properties'
+                properties.write_text(by_hand)
+                subprocess.run(['sh', '-euc', part.replace('/data/', data + '/')], check=True)
+                self.assertEqual(properties.read_text(), kept + '\n\nonline-mode=true\n')
+                self.assertEqual([path.name for path in Path(data).iterdir()], ['server.properties'])
+
     def test_lock_preserves_remote_checksums(self):
         base = json.loads(Path('images/paper/wolfi.lock.json').read_text())
         with tempfile.TemporaryDirectory() as tmp:

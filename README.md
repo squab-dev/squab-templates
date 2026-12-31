@@ -100,6 +100,19 @@ Do not edit generated catalogs or historical manifests by hand. Edit a runtime's
 catalog retains published history for image-version selection. Existing servers
 keep their selected image until explicitly upgraded.
 
+## Changing the settings of a template
+
+A server keeps its own settings with an update, and Squab offers no version that the server
+cannot take with them. So a change of `template.json`
+
+- never renames a setting, and takes nothing away from the values it allows;
+- gives a new setting a default, or makes it optional;
+- leaves the user, the ports, the data folder and the stop policy as they are.
+
+More values, a wider range, and a setting that can be changed later need nothing.
+`tests/test_updates.py` compares every template with its last release. A setting that goes on
+purpose is named there. Servers lose its value with the update.
+
 ## Catalog consumers
 
 Configure Squab Core to import this public index periodically:
