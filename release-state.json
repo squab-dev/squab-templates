@@ -1,6 +1,6 @@
 {
-  "version": "v0.2.17",
-  "source": "51072fc869ca06b6010e7a2d60927cdcf79b873a",
+  "version": "v0.2.18",
+  "source": "277515c8a1a022a79cc37a12f8a85a74a83b2b77",
   "release_tools": "cf1e592ada814854346e67571d7b2566830583d0a7fbc7d410a1f95ef138520c",
   "images": {
     "ark-ascended": {
@@ -32,11 +32,11 @@
       "manifest": "releases/palworld/0.2.17.json"
     },
     "paper": {
-      "build": "c9e800ccf9b5b6b71360993fd488ff8a5f4a9de409d3180bde07c8225de449ad",
+      "build": "c0d30a2c21a146b1d7f0cf44a80d29a4f3fe5f6b2285d71bf62b8a857805dde4",
       "template": "78777409a8168575f1220fed64a35ca32e2551ee6b149dacc6eeec8a525c07d5",
-      "image": "ghcr.io/squab-dev/squab-templates/paper:0.2.10",
-      "verified_image": "ghcr.io/squab-dev/squab-templates/paper@sha256:0d0d8e2955defd155959e08da78e6f7ec64c32cd3c8d50f6acdd1368478006a7",
-      "manifest": "releases/paper/0.2.10.json"
+      "image": "ghcr.io/squab-dev/squab-templates/paper:0.2.18",
+      "verified_image": "ghcr.io/squab-dev/squab-templates/paper@sha256:9900356db2638b6fe2449282da271115bb0447683ade164ab14b6ce1f7e0fa7e",
+      "manifest": "releases/paper/0.2.18.json"
     }
   }
 }
