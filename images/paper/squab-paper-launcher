@@ -50,7 +50,8 @@ umask 077
 }
 properties=/data/.squab-server-properties.$$
 sed '/^[[:space:]]*online-mode\([[:space:]]\|[:=]\)/d' /data/server.properties >"$properties"
-printf 'online-mode=true\n' >>"$properties"
+# The empty line ends a last line that was written by hand. It would go on otherwise.
+printf '\n\nonline-mode=true\n' >>"$properties"
 mv -f "$properties" /data/server.properties
 printf 'eula=true\n' >/data/eula.txt
 
