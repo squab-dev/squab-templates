@@ -71,7 +71,10 @@ against it and is subject to the
    `java … -jar <launcher jar> nogui`.
 
 Requests to `api.curseforge.com` carry the key in the `x-api-key` header and never
-follow redirects. Downloads never carry it. HTTP 429 and 5xx are retried up to three
+follow redirects. A download from `edge.forgecdn.net` carries it too, because
+CurseForge [announced](https://blog.curseforge.com/introducing-api-key-authentication-for-curseforge-file-downloads/)
+that it will be required there. The host that this redirects to never gets the key, and
+no other host does. HTTP 429 and 5xx are retried up to three
 times, honouring `Retry-After` up to 120 seconds. An invalid key (401/403), unknown
 project (404), missing server pack or blocked distribution exits with code 64 and a
 plain message; integrity and download failures exit with 65. Nothing is changed in
@@ -138,7 +141,7 @@ threads, enough for typical modded servers.
 
 `tests/test_curseforge.py` runs the launcher against `tests/curseforge_mock.py`, a
 local double of the CurseForge API and CDN, and checks every error path plus that
-the key is never logged and only sent to `api.curseforge.com`.
+the key is never logged and only sent to `api.curseforge.com` and `edge.forgecdn.net`.
 `python3 tools/boot-curseforge.py` boots a real server pack per Java line in the
 image under Wing's container settings against the same double over HTTPS. See
 [implementation/curseforge-image.md](../../implementation/curseforge-image.md).

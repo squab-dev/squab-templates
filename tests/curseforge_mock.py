@@ -2,7 +2,11 @@
 
 Used by the launcher unit tests (plain HTTP through a patched transport) and by
 tools/boot-curseforge.py (HTTPS on port 443 with a test CA, reached through
-Docker --add-host entries for api.curseforge.com and edge.forgecdn.net).
+Docker --add-host entries for the three hosts below).
+
+Downloads work as CurseForge announced them: edge.forgecdn.net wants the key and
+redirects to the host that has the files, which must not get it.
+https://blog.curseforge.com/introducing-api-key-authentication-for-curseforge-file-downloads/
 """
 import hashlib
 import io
@@ -15,6 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 API = 'api.curseforge.com'
 CDN = 'edge.forgecdn.net'
+FILES = 'mediafilez.forgecdn.net'
 MINECRAFT, MODPACKS = 432, 4471
 
 
@@ -34,6 +39,8 @@ def make_zip(entries, symlinks=()):
 class MockCurseForge:
     def __init__(self, key):
         self.key = key
+        self.cdn_key = key           # None: downloads work without a key, as before the announcement
+        self.cdn_target = f'https://{FILES}'
         self.mods, self.files, self.blobs = {}, {}, {}
         self.requests = []
         self.rate_limit = 0          # number of 429 answers still to give
@@ -79,11 +86,17 @@ class MockCurseForge:
         host = (host or '').split(':')[0]
         if host == API:
             return self.api(target, headers)
-        if host.endswith('forgecdn.net'):
+        if host == CDN:
+            if self.cdn_key is not None and headers.get('x-api-key') != self.cdn_key:
+                return 401, {'Content-Type': 'application/json'}, json.dumps(
+                    {'error': 'Unauthorized', 'message': 'A valid api-key is required.'}).encode()
+            return 302, {'Location': self.cdn_target + target}, b''
+        if host == FILES:
             if headers.get('x-api-key') is not None:
-                return 400, {}, b'credential sent to the CDN'
+                return 400, {}, b'the key followed a redirect'
             data = self.blobs.get(urllib.parse.urlsplit(target).path)
-            return (200, {'Content-Type': 'application/zip'}, data) if data is not None else (404, {}, b'')
+            # The real one answers 403 for a file it does not have.
+            return (200, {'Content-Type': 'application/zip'}, data) if data is not None else (403, {}, b'')
         return 404, {}, b''
 
     def api(self, target, headers):

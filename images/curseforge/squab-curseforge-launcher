@@ -2,8 +2,9 @@
 """Install the owner's CurseForge modpack server pack and run it.
 
 The owner's API key arrives only as the file named by CF_API_KEY_FILE. It is sent
-only to https://api.curseforge.com as the x-api-key header and is never logged,
-written to /data or passed in a process argument.
+only to https://api.curseforge.com and, to download a file, https://edge.forgecdn.net
+as the x-api-key header. It never follows a redirect and is never logged, written to
+/data or passed in a process argument.
 """
 import fcntl
 import hashlib
@@ -26,7 +27,11 @@ DATA = Path('/data')
 STATE = DATA / '.squab-curseforge'
 SECRET_PATH = '/run/squab/secrets/CF_API_KEY'
 API_HOST = 'api.curseforge.com'
-DOWNLOAD_HOSTS = frozenset({'edge.forgecdn.net', 'mediafilez.forgecdn.net', 'mediafiles.forgecdn.net'})
+# CurseForge's download locations. It announced that they will need the key as well:
+# https://blog.curseforge.com/introducing-api-key-authentication-for-curseforge-file-downloads/
+CDN_HOST = 'edge.forgecdn.net'
+KEY_HOSTS = frozenset({API_HOST, CDN_HOST})
+DOWNLOAD_HOSTS = frozenset({CDN_HOST, 'mediafilez.forgecdn.net', 'mediafiles.forgecdn.net'})
 MINECRAFT = 432
 MODPACKS = 4471
 USER_AGENT = 'Squab-CurseForge/1 (https://github.com/squab-dev/squab-templates)'
@@ -170,8 +175,8 @@ def request(url, headers=None, limit=MAX_JSON, sink=None, attempts=4):
     if parsed.scheme != 'https' or not parsed.hostname or parsed.port not in (None, 443) or parsed.username:
         raise Fail('Refusing a non-HTTPS download location')
     headers = dict(headers or {})
-    if 'x-api-key' in headers and parsed.hostname != API_HOST:
-        raise AssertionError('the API key is only sent to ' + API_HOST)
+    if 'x-api-key' in headers and parsed.hostname not in KEY_HOSTS:
+        raise AssertionError('the API key is only sent to ' + ' and '.join(sorted(KEY_HOSTS)))
     path = parsed.path + ('?' + parsed.query if parsed.query else '')
     for attempt in range(attempts):
         connection = connect(parsed.hostname)
@@ -212,6 +217,11 @@ def request(url, headers=None, limit=MAX_JSON, sink=None, attempts=4):
     raise Transient(f'Could not reach {parsed.hostname}')
 
 
+def rejected(what, status):
+    return Fail(f'CurseForge rejected {what} (HTTP {status}). Check CF_API_KEY in the server configuration; '
+                'keys are created at https://console.curseforge.com.', 64)
+
+
 class CurseForge:
     def __init__(self, key):
         self._key = key
@@ -222,8 +232,7 @@ class CurseForge:
     def get(self, path, what):
         status, _, body = request(f'https://{API_HOST}{path}', {'x-api-key': self._key, 'Accept': 'application/json'})
         if status in (401, 403):
-            raise Fail('CurseForge rejected the API key (HTTP %d). Check CF_API_KEY in the server configuration; '
-                       'keys are created at https://console.curseforge.com.' % status, 64)
+            raise rejected('the API key', status)
         if status == 404:
             raise Fail(f'{what} was not found on CurseForge (HTTP 404)', 64)
         if status != 200:
@@ -292,6 +301,10 @@ class CurseForge:
         if not url.startswith('https://') or host not in DOWNLOAD_HOSTS:
             raise Fail('CurseForge returned a download location outside its CDN')
         return url
+
+    def download(self, mod_id, file, target, what):
+        size, hashes = expected_hashes(file)
+        return download(self.download_url(mod_id, file), target, size, hashes, what, self._key)
 
 
 def _json_data(body):
@@ -373,18 +386,21 @@ def file_matches(path, size, hashes):
     return all(digests[name].hexdigest() == value for name, value in hashes.items())
 
 
-def download(url, target, size, hashes, what):
-    """Stream url into target only if it matches the expected size and hashes."""
+def download(url, target, size, hashes, what, key=None):
+    """Stream url into target only if it matches the expected size and hashes.
+
+    The key goes with the first request, if that is for CurseForge's CDN, and never with a redirect."""
     if file_matches(target, size, hashes):
         log(f'{what}: verified cached copy')
         return target
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary = target.with_name('.partial-' + target.name)
     temporary.unlink(missing_ok=True)
+    headers = {'x-api-key': key} if key and urllib.parse.urlsplit(url).hostname == CDN_HOST else {}
     for _ in range(3):
         log(f'{what}: downloading {size / 1024**2:.1f} MiB from {urllib.parse.urlsplit(url).hostname}')
         with temporary.open('xb') as stream:
-            status, response, _ = request(url, limit=size, sink=stream)
+            status, response, _ = request(url, headers, limit=size, sink=stream)
             stream.flush()
             os.fsync(stream.fileno())
         if status in (301, 302, 303, 307, 308):
@@ -392,10 +408,12 @@ def download(url, target, size, hashes, what):
             temporary.unlink()
             if urllib.parse.urlsplit(location).hostname not in TRUSTED_HOSTS or not location.startswith('https://'):
                 raise Fail(f'{what}: refusing a redirect to an untrusted host')
-            url = location
+            url, headers = location, {}
             continue
         if status != 200:
             temporary.unlink()
+            if headers and status in (401, 403):
+                raise rejected('the API key for this download', status)
             raise Fail(f'{what}: download failed (HTTP {status})')
         if not file_matches(temporary, size, hashes):
             temporary.unlink()
@@ -647,9 +665,8 @@ def loader_from_manifest(raw):
 
 def client_manifest(api, mod_id, pack_file, cache):
     """Read manifest.json from the version's own (client) file to learn its loader."""
-    size, hashes = expected_hashes(pack_file)
     target = cache / f'client-{pack_file["id"]}.zip'
-    download(api.download_url(mod_id, pack_file), target, size, hashes, 'Modpack manifest')
+    api.download(mod_id, pack_file, target, 'Modpack manifest')
     try:
         with zipfile.ZipFile(target) as archive:
             info = archive.getinfo('manifest.json')
@@ -879,10 +896,8 @@ def install(api, config, state):
     installed = state.get('installed') or {}
     if installed.get('server_pack_file_id') == server['id'] and state.get('pending') is None:
         return dict(state, project_id=mod['id'])
-    size, hashes = expected_hashes(server)
     cache = STATE / 'cache'
-    archive = download(api.download_url(mod['id'], server), cache / f'server-{server["id"]}.zip',
-                       size, hashes, 'Server pack')
+    archive = api.download(mod['id'], server, cache / f'server-{server["id"]}.zip', 'Server pack')
     staging = STATE / 'staging'
     new_files = extract(archive, staging)
     detected = detect_loader(staging)
