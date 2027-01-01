@@ -107,6 +107,28 @@ to check. CurseForge answers 403 for a file it does not have; that is not blamed
 
 Not verified: a real key and a real modpack.
 
+## An installer that breaks off, 1 January 2027
+
+Found during the boots above, when `maven.minecraftforge.net` took 5 to 13 seconds for a
+library. Forge's installer gives up after 5 seconds and ends with an error, and the start
+with it. By then it had written `forge-1.12.2-14.23.5.2860.jar`, so every later start took
+the loader for complete and ended with "We appear to be missing one or more essential
+library files". Such a server never came up again. A start that is cut off during the
+installation, by a stop or by the readiness deadline, had the same effect.
+
+Now a file `unfinished-<loader>-<Minecraft>-<version>` exists in `/data/.squab-curseforge`
+while a loader is being installed, and a start that finds it installs again. An installer
+that ends with an error runs again in the same start, up to six times and not after five
+minutes, because it keeps what it has downloaded. When that is not enough, the message says
+that the download server may be slow and that a later start goes on. Loaders that are
+installed already, or come with the pack, are left alone.
+
+- Six more launcher tests (34 in all). Five of them fail with the launcher from before. They
+  notice all of 16 more mistakes made on purpose.
+- Real boot of Forge 1.12.2, as above, while the server was that slow: the installer broke
+  off four times, and the server was ready after 148 s in its first start. The second start
+  took 6 s.
+
 ## Findings outside this repository
 
 - Wing's `minecraft_status` probe accepts any JSON object. Forge and NeoForge
