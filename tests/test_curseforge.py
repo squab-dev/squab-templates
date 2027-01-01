@@ -104,12 +104,10 @@ class Launcher(unittest.TestCase):
         for path in self.data.rglob('*'):
             if path.is_file():
                 self.assertNotIn(KEY.encode(), path.read_bytes(), path)
+        # CurseForge's API and the start of a download get the key, no other host does.
         for request in self.mock.requests:
-            if request['x-api-key'] is not None:
-                self.assertEqual(request['host'], 'api.curseforge.com', request)
-                self.assertEqual(request['x-api-key'], KEY)
-            else:
-                self.assertNotEqual(request['host'], 'api.curseforge.com', request)
+            keyed = request['host'] in ('api.curseforge.com', 'edge.forgecdn.net')
+            self.assertEqual(request['x-api-key'], KEY if keyed else None, request)
 
     def tearDown(self):
         self.assert_key_private()
@@ -244,6 +242,59 @@ class Launcher(unittest.TestCase):
         self.assertEqual(code, 64)
         self.assertIn('rejected the API key (HTTP 403)', self.output.getvalue())
 
+    def test_download_with_the_key_and_a_redirect_without_it(self):
+        self.assertEqual(self.run_launcher()[0], 0, self.output.getvalue())
+        hosts = [(r['host'], r['x-api-key']) for r in self.mock.requests if r['host'] != 'api.curseforge.com']
+        self.assertEqual(hosts, [('edge.forgecdn.net', KEY), ('mediafilez.forgecdn.net', None)])
+
+    def test_download_where_the_key_is_not_needed_yet(self):
+        self.mock.cdn_key = None
+        self.assertEqual(self.run_launcher()[0], 0, self.output.getvalue())
+        self.assertEqual((self.data / 'mods/example.jar').read_bytes(), b'mod v2')
+
+    def test_download_location_without_the_redirect(self):
+        self.mock.files[2102]['downloadUrl'] = self.mock.files[2102]['downloadUrl'].replace('edge.', 'mediafilez.')
+        self.assertEqual(self.run_launcher()[0], 0, self.output.getvalue())
+        hosts = [(r['host'], r['x-api-key']) for r in self.mock.requests if r['host'] != 'api.curseforge.com']
+        self.assertEqual(hosts, [('mediafilez.forgecdn.net', None)])
+
+    def test_key_refused_for_the_download(self):
+        self.mock.cdn_key = 'a-different-key'
+        self.assertEqual(self.run_launcher()[0], 64)
+        self.assertIn('CurseForge rejected the API key for this download (HTTP 401). Check CF_API_KEY',
+                      self.output.getvalue())
+        self.assertFalse((self.data / 'mods').exists())
+        self.assertEqual(list((self.data / '.squab-curseforge/cache').iterdir()), [])
+
+    def test_missing_file_is_not_blamed_on_the_key(self):
+        self.mock.blobs.clear()
+        self.assertEqual(self.run_launcher()[0], 65)
+        self.assertIn('Server pack: download failed (HTTP 403)', self.output.getvalue())
+        self.assertNotIn('API key', self.output.getvalue())
+
+    def test_redirect_to_another_host_is_refused(self):
+        self.mock.cdn_target = 'https://files.example'
+        self.assertEqual(self.run_launcher()[0], 65)
+        self.assertIn('refusing a redirect to an untrusted host', self.output.getvalue())
+        self.assertNotIn('files.example', [r['host'] for r in self.mock.requests])
+
+    def test_redirect_back_to_the_cdn_has_no_key_either(self):
+        self.mock.cdn_target = 'https://edge.forgecdn.net'
+        with contextlib.redirect_stderr(self.output), \
+                self.assertRaisesRegex(cf.Fail, 'Server pack: download failed .HTTP 401.'):
+            cf.download('https://edge.forgecdn.net/files/1/2/pack.zip', self.data / 'pack.zip', 1000,
+                        {'sha1': '0' * 40}, 'Server pack', KEY)
+        self.assertEqual([r['x-api-key'] for r in self.mock.requests], [KEY, None])
+        self.assertEqual(list(self.data.iterdir()), [])
+        self.mock.requests.clear()
+
+    def test_other_downloads_have_no_key(self):
+        with contextlib.redirect_stderr(self.output), self.assertRaisesRegex(cf.Fail, 'HTTP 401'):
+            cf.download('https://edge.forgecdn.net/files/1/2/server.jar', self.data / 'server.jar', 1000,
+                        {'sha1': '0' * 40}, 'Minecraft server')
+        self.assertEqual([r['x-api-key'] for r in self.mock.requests], [None])
+        self.mock.requests.clear()
+
     def test_unknown_project(self):
         self.assertEqual(self.run_launcher(CF_MODPACK='424242')[0], 64)
         self.assertIn('was not found', self.output.getvalue())
@@ -331,11 +382,36 @@ class Launcher(unittest.TestCase):
 
 
 class Transport(unittest.TestCase):
-    def test_key_header_only_for_the_api_host(self):
-        with self.assertRaises(AssertionError):
-            cf.request('https://edge.forgecdn.net/x', {'x-api-key': 'k'})
-        with self.assertRaises(cf.Fail):
-            cf.request('http://api.curseforge.com/v1/mods/1', {'x-api-key': 'k'})
+    def test_key_header_only_for_the_api_and_the_cdn(self):
+        sent = []
+
+        class Unreachable:
+            def __init__(self, host):
+                self.host = host
+
+            def request(self, method, path, headers):
+                sent.append((self.host, headers.get('x-api-key')))
+                raise ConnectionRefusedError
+
+            def close(self):
+                pass
+
+        key = {'x-api-key': 'secret-value'}
+        with patch.object(cf, 'connect', Unreachable):
+            for host in ['mediafilez.forgecdn.net', 'mediafiles.forgecdn.net', 'maven.fabricmc.net',
+                         'piston-data.mojang.com', 'edge.forgecdn.net.evil.example', 'evil.example']:
+                with self.assertRaises(AssertionError) as refused:
+                    cf.request(f'https://{host}/x', key, attempts=1)
+                self.assertNotIn('secret-value', str(refused.exception))
+            for host in ['api.curseforge.com', 'edge.forgecdn.net']:
+                for url in [f'http://{host}/x', f'https://{host}:8443/x', f'https://user@{host}/x']:
+                    with self.assertRaisesRegex(cf.Fail, 'non-HTTPS'):
+                        cf.request(url, key, attempts=1)
+            self.assertEqual(sent, [])
+            for host in ['api.curseforge.com', 'edge.forgecdn.net']:
+                with self.assertRaises(cf.Transient):
+                    cf.request(f'https://{host}/x', key, attempts=1)
+        self.assertEqual(sent, [('api.curseforge.com', 'secret-value'), ('edge.forgecdn.net', 'secret-value')])
         self.assertNotIn('secret-value', repr(cf.CurseForge('secret-value')))
 
     def test_download_locations_must_be_the_cdn(self):

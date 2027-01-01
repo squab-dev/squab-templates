@@ -82,6 +82,31 @@ packs and one client manifest).
 The first run showed that 1.12.2 prints `Saved the world`, so the flush step awaits
 `Saved the` (matches 1.12.2 and 1.13+; `Saving the game` does not match).
 
+## The key for downloads, 1 January 2027
+
+CurseForge [announced](https://blog.curseforge.com/introducing-api-key-authentication-for-curseforge-file-downloads/)
+on 10 June 2026 that `edge.forgecdn.net` will answer 401 to a download without an API key
+in `x-api-key`. On 1 January 2027 that was not in force yet: a public file arrived without a
+key, and also with a made-up one.
+
+The launcher now sends the owner's key with the first request of a download, if that goes
+to `edge.forgecdn.net`. The key never follows the redirect to `mediafilez.forgecdn.net`, and
+no other host gets it. A key that is refused there ends the start with code 64 and says what
+to check. CurseForge answers 403 for a file it does not have; that is not blamed on the key.
+
+- The double works as announced: it wants the key, redirects, and refuses a key that
+  follows. After every test each request is checked: the API and `edge.forgecdn.net` got the
+  key, no other host did. 28 launcher tests pass, and they notice all of 19 mistakes made in
+  the launcher on purpose.
+- Real boots in rootless Podman with the image 0.2.10 and this launcher, 3 GiB of memory,
+  against the double: Fabric 26.2 ready after 18 s, NeoForge 1.21.1 after 37 s (two files,
+  one of them for the loader), Forge 1.20.1 after 79 s. The second starts took 10, 14 and
+  16 s and downloaded nothing. The key was in no log, command line, environment or file. The
+  launcher of 0.2.10 ends there with `Server pack: download failed (HTTP 401)`.
+- A public file from the real CurseForge arrived through this launcher.
+
+Not verified: a real key and a real modpack.
+
 ## Findings outside this repository
 
 - Wing's `minecraft_status` probe accepts any JSON object. Forge and NeoForge

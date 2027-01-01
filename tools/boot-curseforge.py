@@ -4,21 +4,22 @@ Run after building the image (it must be loaded as squab-curseforge:verify-amd64
 
     python3 tools/boot-curseforge.py [--work DIR] [case ...]
 
-No CurseForge API key is needed. The script starts an HTTPS double of
-api.curseforge.com and edge.forgecdn.net on the Docker bridge gateway (port 443)
-with a throw-away CA, and points the container at it with --add-host and a CA
-bundle that adds the test CA. Everything else (Forge/NeoForge/Fabric maven,
-Mojang) is the real internet. Each server pack is built from official files:
-the loader installer or metadata, plus one real mod from Modrinth (verified by
-SHA-512). Containers run like Wing runs them: UID 65532, read-only root, all
-capabilities dropped, 64 MiB /tmp, 6 GiB memory=swap, 2 CPUs, 512 PIDs, the key
-as /run/squab/secrets/CF_API_KEY (0400) with only CF_API_KEY_FILE in env.
+No CurseForge API key is needed. The script starts an HTTPS double of CurseForge's
+API and download hosts on the Docker bridge gateway (port 443) with a throw-away
+CA, and points the container at it with --add-host and a CA bundle that adds the
+test CA. Everything else (Forge/NeoForge/Fabric maven, Mojang) is the real
+internet. Each server pack is built from official files: the loader installer or
+metadata, plus one real mod from Modrinth (verified by SHA-512). Containers run
+like Wing runs them: UID 65532, read-only root, all capabilities dropped, 64 MiB
+/tmp, 6 GiB memory=swap, 2 CPUs, 512 PIDs, the key as
+/run/squab/secrets/CF_API_KEY (0400) with only CF_API_KEY_FILE in env.
 
 For each case: boot to a Minecraft status ping, run the template's snapshot
 commands and copy /data while saving is off, stop through the console, then
 recreate the container and boot again (no second server pack download). The key
-must not appear in any log, process argument, environment or /data file, and
-only api.curseforge.com may receive it. Needs about 2 GiB of downloads.
+must not appear in any log, process argument, environment or /data file, and only
+api.curseforge.com and edge.forgecdn.net may receive it. Needs about 2 GiB of
+downloads.
 """
 import argparse
 import hashlib
@@ -38,7 +39,7 @@ import uuid
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'tests'))
-from curseforge_mock import MockCurseForge, make_zip, serve  # noqa: E402
+from curseforge_mock import API, CDN, FILES, MockCurseForge, make_zip, serve  # noqa: E402
 
 IMAGE = 'squab-curseforge:verify-amd64'
 TEMPLATE = json.loads((ROOT / 'images/curseforge/template.json').read_text())
@@ -152,7 +153,7 @@ class Server:
                      '--mount', f'type=volume,source={volume},target=/data',
                      '--mount', f'type=bind,source={work / "secrets"},target=/run/squab/secrets,readonly',
                      '--mount', f'type=bind,source={work / "ca-bundle.crt"},target=/etc/ssl/certs/ca-certificates.crt,readonly',
-                     '--add-host', f'api.curseforge.com:{gateway}', '--add-host', f'edge.forgecdn.net:{gateway}',
+                     *(f'--add-host={host}:{gateway}' for host in (API, CDN, FILES)),
                      '-p', f'127.0.0.1:{port}:25565']
         for key, value in env.items():
             arguments += ['-e', f'{key}={value}']
@@ -206,7 +207,7 @@ class Server:
 
 
 def certificates(work, gateway):
-    """A throw-away CA and a server certificate for the two CurseForge hosts."""
+    """A throw-away CA and a server certificate for the three CurseForge hosts."""
     def openssl(*args):
         subprocess.run(['openssl', *args], check=True, capture_output=True)
     # Python 3.13+ verifies strictly: the CA needs key usage, the leaf an authority key ID.
@@ -216,7 +217,7 @@ def certificates(work, gateway):
             '-keyout', str(work / 'ca.key'), '-out', str(work / 'ca.crt'))
     openssl('req', '-newkey', 'rsa:2048', '-nodes', '-subj', '/CN=api.curseforge.com',
             '-keyout', str(work / 'server.key'), '-out', str(work / 'server.csr'))
-    (work / 'san.ext').write_text('subjectAltName=DNS:api.curseforge.com,DNS:edge.forgecdn.net\n'
+    (work / 'san.ext').write_text(f'subjectAltName=DNS:{API},DNS:{CDN},DNS:{FILES}\n'
                                   'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\n'
                                   'extendedKeyUsage=serverAuth\nsubjectKeyIdentifier=hash\n'
                                   'authorityKeyIdentifier=keyid:always\n')
@@ -273,7 +274,7 @@ def main():
             try:
                 for boot in (1, 2):
                     container = f'squab-cf-boot-{run}-{number}-{boot}'
-                    downloads = sum(r['host'] == 'edge.forgecdn.net' for r in mock.requests)
+                    downloads = sum(r['host'] == FILES for r in mock.requests)
                     srv = Server(container, volume, 25700 + number, env, work, gateway)
                     try:
                         ping, seconds = srv.ready(TEMPLATE['readiness']['timeout_seconds'])
@@ -313,7 +314,7 @@ def main():
                                                          'copy_bytes': int(copy)}
                         else:
                             boot_evidence['server_pack_downloads'] = sum(
-                                r['host'] == 'edge.forgecdn.net' for r in mock.requests) - downloads
+                                r['host'] == FILES for r in mock.requests) - downloads
                             assert boot_evidence['server_pack_downloads'] == 0
                         srv.stop(TEMPLATE['stop']['timeout_seconds'])
                         boot_evidence['stop'] = 'console stop, exit 0'
@@ -340,7 +341,7 @@ def main():
     results['_key_recipients'] = sorted(keyed)
     results['_requests'] = {host: sum(r['host'] == host for r in mock.requests)
                             for host in sorted({r['host'] for r in mock.requests})}
-    assert keyed <= {'api.curseforge.com'}, keyed
+    assert keyed <= {API, CDN}, keyed
     assert all(r['x-api-key'] in (None, key) for r in mock.requests)
     print(json.dumps(results, indent=1))
     shutil.rmtree(work / 'secrets', ignore_errors=True)
