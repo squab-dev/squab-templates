@@ -7,6 +7,7 @@ import io
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -197,6 +198,101 @@ class Launcher(unittest.TestCase):
         self.assertEqual(installed, [('forge', '1.20.1', '47.4.0')])
         self.assertTrue((self.data / 'mods/a.jar').exists(), 'single top-level folder is stripped')
         self.assertEqual(command[0], '/usr/lib/jvm/java-17-openjdk/bin/java')
+
+    def forge_server(self, runs, pack=None, version='14.23.5.2860'):
+        """A Forge 1.12.2 pack and an installer that ends as `runs` say. Returns the runs that happened."""
+        manifest = json.dumps({'minecraft': {'version': '1.12.2', 'modLoaders': [
+            {'id': 'forge-' + version, 'primary': True}]}}).encode()
+        self.mock.add_version(1000, pack or 2011, make_zip({'manifest.json': manifest, 'mods/a.jar': b'a'}),
+                              f'Forge pack {version}', '2026-07-01T00:00:00Z')
+        happened = []
+
+        def installer(command, cwd, stdout, **options):
+            # Forge writes the server's own file first and its libraries afterwards.
+            self.assertEqual(command[-1], '--installServer')
+            (cwd / f'forge-1.12.2-{version}.jar').write_bytes(b'forge')
+            happened.append(runs[len(happened)])
+            stdout.write(f'run {len(happened)}\n'.encode())
+            if isinstance(happened[-1], BaseException):
+                raise happened[-1]
+            return subprocess.CompletedProcess(command, happened[-1])
+
+        def official(url, target, what):
+            target.write_bytes(b'installer')
+            return target
+        for patcher in (patch.object(cf.subprocess, 'run', installer), patch.object(cf, 'sidecar_download', official)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        return happened
+
+    def test_installer_that_breaks_off_runs_again(self):
+        happened = self.forge_server([1, 1, 0])
+        code, command = self.run_launcher(CF_FILE_ID='2011')
+        self.assertEqual(code, 0, self.output.getvalue())
+        self.assertEqual(command[-3:], ['-jar', 'forge-1.12.2-14.23.5.2860.jar', 'nogui'])
+        self.assertEqual(happened, [1, 1, 0])
+        self.assertEqual(self.output.getvalue().count('The installer broke off. It runs again and keeps what it has.'), 2)
+        self.assertEqual((self.data / '.squab-curseforge/installer.log').read_text(), 'run 1\nrun 2\nrun 3\n')
+        # Finished: the next start does not install again.
+        self.assertEqual(self.run_launcher(CF_FILE_ID='2011')[0], 0)
+        self.assertEqual(len(happened), 3)
+
+    def test_next_start_finishes_the_installation(self):
+        happened = self.forge_server([1] * cf.INSTALLER_RUNS + [0])
+        self.assertEqual(self.run_launcher(CF_FILE_ID='2011')[0], 65)
+        self.assertEqual(len(happened), cf.INSTALLER_RUNS)
+        self.assertEqual(self.output.getvalue().count('It runs again'), cf.INSTALLER_RUNS - 1)
+        self.assertIn('Forge 14.23.5.2860 could not be installed. Its download server may be slow or down. '
+                      'Start the server again later, it goes on where it stopped.', self.output.getvalue())
+        # Forge's own file is there, its libraries are not.
+        self.assertTrue((self.data / 'forge-1.12.2-14.23.5.2860.jar').is_file())
+        self.assertEqual(self.run_launcher(CF_FILE_ID='2011')[0], 0, self.output.getvalue())
+        self.assertEqual(happened[-1], 0)
+        self.assertEqual(self.run_launcher(CF_FILE_ID='2011')[0], 0)
+        self.assertEqual(len(happened), cf.INSTALLER_RUNS + 1)
+
+    def test_installer_does_not_run_again_after_a_long_time(self):
+        now, clock = cf.time.monotonic, [0]
+        happened = self.forge_server([1] * cf.INSTALLER_RUNS)
+        run = cf.subprocess.run
+
+        def slow(*args, **options):
+            clock[0] += cf.INSTALLER_SECONDS * 0.4
+            return run(*args, **options)
+        with patch.object(cf.subprocess, 'run', slow), patch.object(cf.time, 'monotonic', lambda: now() + clock[0]):
+            self.assertEqual(self.run_launcher(CF_FILE_ID='2011')[0], 65)
+        self.assertEqual(len(happened), 3)
+        self.assertIn('could not be installed', self.output.getvalue())
+
+    def test_installation_cut_off_by_a_stop_is_finished_later(self):
+        happened = self.forge_server([KeyboardInterrupt(), subprocess.TimeoutExpired('java', 1800), 0])
+        with self.assertRaises(KeyboardInterrupt):
+            self.run_launcher(CF_FILE_ID='2011')
+        self.assertEqual(self.run_launcher(CF_FILE_ID='2011')[0], 65)
+        self.assertIn('installation timed out', self.output.getvalue())
+        self.assertEqual(self.run_launcher(CF_FILE_ID='2011')[0], 0, self.output.getvalue())
+        self.assertEqual(len(happened), 3)
+
+    def test_unfinished_loader_is_remembered_while_another_runs(self):
+        first = self.forge_server([1] * cf.INSTALLER_RUNS)
+        self.assertEqual(self.run_launcher(CF_FILE_ID='2011')[0], 65)
+        second = self.forge_server([0], pack=2012, version='14.23.5.2859')
+        self.assertEqual(self.run_launcher(CF_FILE_ID='2012')[0], 0, self.output.getvalue())
+        self.assertEqual(len(second), 1)
+        third = self.forge_server([0])
+        self.assertEqual(self.run_launcher(CF_FILE_ID='2011')[0], 0, self.output.getvalue())
+        self.assertEqual((len(first), len(third)), (cf.INSTALLER_RUNS, 1))
+
+    def test_loader_from_before_or_from_the_pack_is_not_installed_again(self):
+        happened = self.forge_server([0])
+        self.assertEqual(self.run_launcher(CF_FILE_ID='2011')[0], 0)
+        self.assertEqual(len(happened), 1)
+        # Installed by an older image, which kept no notes: only what it needs is there.
+        names = sorted(p.name for p in (self.data / '.squab-curseforge').iterdir())
+        self.assertEqual(names, ['cache', 'home', 'installer.log', 'lock', 'state.json', 'tmp'])
+        self.assertEqual(self.run_launcher(CF_FILE_ID='2011')[0], 0)
+        self.assertEqual(self.run_launcher(CF_FILE_ID='2001')[0], 0)
+        self.assertEqual(len(happened), 1)
 
     def test_loader_hints_in_server_pack(self):
         root = self.root / 'hints'

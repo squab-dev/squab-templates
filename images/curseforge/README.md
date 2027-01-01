@@ -66,7 +66,11 @@ against it and is subject to the
    Forge from `maven.minecraftforge.net` and NeoForge from `maven.neoforged.net`
    (verified with the SHA-256 or SHA-1 the maven publishes), Fabric installer 1.1.2 and
    Quilt installer 0.15.1 pinned by size and SHA-256. For Fabric/Quilt the vanilla
-   `server.jar` comes from Mojang's version manifest and is verified by SHA-1.
+   `server.jar` comes from Mojang's version manifest and is verified by SHA-1. An
+   installer gives up when a single file does not arrive, for example because the
+   loader's server is slow. It keeps the others, so it runs up to six times, as long as
+   five minutes have not passed. A loader that is still incomplete when the start ends is
+   noted in `/data/.squab-curseforge`, and the next start goes on with it.
 7. Start `java … @libraries/…/unix_args.txt nogui` (Forge 1.17+, NeoForge) or
    `java … -jar <launcher jar> nogui`.
 

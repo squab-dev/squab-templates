@@ -41,6 +41,9 @@ MAX_UNPACKED = 8 * 1024**3
 MAX_ENTRIES = 200_000
 MAX_RATIO = 200
 MAX_FILE_PAGES = 40
+# A loader's installer that breaks off runs again, but not past what a start has time for.
+INSTALLER_RUNS = 6
+INSTALLER_SECONDS = 300
 JAVA = {8: '/usr/lib/jvm/java-1.8-openjdk', 17: '/usr/lib/jvm/java-17-openjdk',
         21: '/usr/lib/jvm/java-21-openjdk', 25: '/usr/lib/jvm/java-25-openjdk'}
 # Pack entries that never replace existing server state; eula.txt is always Squab's.
@@ -732,16 +735,29 @@ def mojang_server(minecraft):
 
 
 def run_installer(java, arguments, data, what):
+    """Run an official installer. It fetches many files, gives up over one, and keeps the others."""
     log(f'Installing {what} with the official installer (output in {STATE.name}/installer.log)')
+    started = time.monotonic()
     with (STATE / 'installer.log').open('wb') as output:
-        try:
-            result = subprocess.run([f'{JAVA[java]}/bin/java', *jvm_common(), *arguments], cwd=data,
-                                    stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
-                                    env=child_environment(), timeout=1800)
-        except subprocess.TimeoutExpired:
-            raise Fail(f'{what} installation timed out') from None
-    if result.returncode:
-        raise Fail(f'{what} installation failed; see {STATE.name}/installer.log')
+        for remaining in reversed(range(INSTALLER_RUNS)):
+            try:
+                result = subprocess.run([f'{JAVA[java]}/bin/java', *jvm_common(), *arguments], cwd=data,
+                                        stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
+                                        env=child_environment(), timeout=1800)
+            except subprocess.TimeoutExpired:
+                raise Fail(f'{what} installation timed out') from None
+            if not result.returncode:
+                return
+            if not remaining or time.monotonic() - started > INSTALLER_SECONDS:
+                break
+            log('The installer broke off. It runs again and keeps what it has.')
+    raise Fail(f'{what} could not be installed. Its download server may be slow or down. Start the server again '
+               f'later, it goes on where it stopped. Details: {STATE.name}/installer.log')
+
+
+def unfinished(loader, minecraft, version):
+    """Exists while a loader is being installed. What an installer leaves behind can look complete."""
+    return STATE / f'unfinished-{loader}-{minecraft}-{version}'
 
 
 def install_loader(data, loader, minecraft, version, java):
@@ -749,6 +765,8 @@ def install_loader(data, loader, minecraft, version, java):
     tools.mkdir(parents=True, exist_ok=True)
     if not valid_version(version) or not valid_version(minecraft):
         raise Fail('Invalid loader version')
+    marker = unfinished(loader, minecraft, version)
+    marker.touch()
     try:
         if loader == 'forge':
             name = f'{minecraft}-{version}'
@@ -783,6 +801,7 @@ def install_loader(data, loader, minecraft, version, java):
     target = launch_target(data, loader, minecraft, version)
     if target is None:
         raise Fail(f'{loader} {version} installed no recognised server launcher')
+    marker.unlink()
     return target
 
 
@@ -970,7 +989,7 @@ def launch(config, api):
     if config['java'] != 'auto' and java != java_for(minecraft):
         log(f'JAVA_VERSION={java} overrides the automatic choice (Java {java_for(minecraft)}) for Minecraft {minecraft}')
     target = launch_target(DATA, loader, minecraft, version)
-    if target is None:
+    if target is None or unfinished(loader, minecraft, version).exists():
         target = install_loader(DATA, loader, minecraft, version, java)
     write_properties(DATA, config['properties'])
     (DATA / 'eula.txt').write_text('eula=true\n')
