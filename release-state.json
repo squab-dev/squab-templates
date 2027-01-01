@@ -1,6 +1,6 @@
 {
-  "version": "v0.2.18",
-  "source": "277515c8a1a022a79cc37a12f8a85a74a83b2b77",
+  "version": "v0.2.19",
+  "source": "e1852f943a7a34d557a9546ca309d340d0737cc1",
   "release_tools": "cf1e592ada814854346e67571d7b2566830583d0a7fbc7d410a1f95ef138520c",
   "images": {
     "ark-ascended": {
@@ -11,11 +11,11 @@
       "manifest": "releases/ark-ascended/0.2.15.json"
     },
     "curseforge": {
-      "build": "64e920f8e080c28908093d7905320dd6ac04d00f8a2f564f65923f57d33c7389",
+      "build": "5dd6578d2a17d5e11bf8c409382aa50c45a65f0e5f63fe272a1c8841077560cd",
       "template": "2e0312057392f4908421611d2c81dacc5aed982666b168de50b99afe896c6c95",
-      "image": "ghcr.io/squab-dev/squab-templates/curseforge:0.2.10",
-      "verified_image": "ghcr.io/squab-dev/squab-templates/curseforge@sha256:ba94ca983407ce45231d33f57d443b0e8188e3463b613fff20dc0622b2efbb8e",
-      "manifest": "releases/curseforge/0.2.10.json"
+      "image": "ghcr.io/squab-dev/squab-templates/curseforge:0.2.19",
+      "verified_image": "ghcr.io/squab-dev/squab-templates/curseforge@sha256:0493d89c2bbf1fb3a45ab86a9eba9168bca787faabeca2245b54b864123d34a2",
+      "manifest": "releases/curseforge/0.2.19.json"
     },
     "hytale": {
       "build": "9ecd60c7a164f23730b3d3800661e4eeff9fe56353714e4c98dce47dd0dd5bab",
